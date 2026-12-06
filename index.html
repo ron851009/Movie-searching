@@ -469,6 +469,7 @@ function openRec(key) {
   if ($("#sheet").open) $("#sheet").close();
   const it = recMap.get(key);
   if (!it) return;
+  navPush({ t: "rec", key });
   view = "search";
   token++;
   lastList = [it];
@@ -526,6 +527,7 @@ function renderHomeBar() {
 }
 
 async function showHome(mode = "home") {
+  navPush({ t: "home", mode, plat: homePlat, type: homeType, genre: homeGenre });
   view = mode;
   const id = ++token;
   setTabs();
@@ -587,6 +589,7 @@ async function loadHome() {
 
 /* ---------- 搜尋 ---------- */
 function showSearchView() {
+  navPush({ t: "search", q: $("#searchBox").value.trim() });
   view = "search";
   token++;
   setTabs();
@@ -608,6 +611,7 @@ function renderHist() {
 
 async function search() {
   const q = $("#searchBox").value.trim();
+  navPush({ t: "search", q });
   view = "search";
   setTabs();
   const id = ++token;
@@ -849,6 +853,7 @@ function providerDestination(platform, title, link, titleUrl) {
 
 /* ---------- 晚點看畫面 ---------- */
 function showWatchlist() {
+  navPush({ t: "watch" });
   view = "watch";
   token++;
   setTabs();
@@ -1029,6 +1034,7 @@ function toggleFollow(el) {
   el.classList.toggle("saved", i < 0);
 }
 function showWorks() {
+  navPush({ t: "works" });
   $("#sheet").close();
   view = "search"; token++;
   lastList = personWorks.slice(0, 40);
@@ -1133,13 +1139,14 @@ $("#searchForm").addEventListener("submit", e => {
   search();
 });
 $("#homeLink").addEventListener("click", () => {
+  if (view === "home") return refreshSite();
   $("#searchBox").value = "";
   lastList = [];
   showHome();
   window.scrollTo({ top: 0 });
 });
 $("#navHome").addEventListener("click", () => {
-  if (view === "home") window.scrollTo({ top: 0, behavior: "smooth" });
+  if (view === "home") refreshSite();
   else showHome();
 });
 $("#navSearch").addEventListener("click", () => {
@@ -1243,8 +1250,52 @@ $("#histBar").addEventListener("click", e => {
 $("#searchBox").addEventListener("input", renderHist);
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 
+/* ---------- 上一頁（左滑）與重新整理 ---------- */
+let navRestoring = false;
+function navPush(snap) {
+  if (navRestoring) return;
+  history.pushState({ s: snap, d: (history.state?.d || 0) + 1 }, "");
+}
+function restoreNav(s) {
+  navRestoring = true;
+  try {
+    if ($("#sheet").open) $("#sheet").close();
+    if (s.t === "home") { homePlat = s.plat; homeType = s.type; homeGenre = s.genre; showHome(s.mode); }
+    else if (s.t === "watch") showWatchlist();
+    else if (s.t === "search") { $("#searchBox").value = s.q || ""; if (s.q) search(); else showSearchView(); }
+    else if (s.t === "rec" && recMap.has(s.key)) openRec(s.key);
+    else if (s.t === "works" && personWorks.length) showWorks();
+    else showHome("home");
+  } finally { navRestoring = false; }
+  window.scrollTo({ top: 0 });
+}
+addEventListener("popstate", e => { if (e.state?.s) restoreNav(e.state.s); });
+
+/* 由左往右滑＝上一頁（從螢幕最邊緣開始的滑動交給 iOS 自己處理，避免重複） */
+let sx = 0, sy = 0, st = null;
+document.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = e.target; }, { passive: true });
+document.addEventListener("touchend", e => {
+  const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+  if (sx < 24 || dx < 90 || Math.abs(dy) > dx / 2) return;
+  if (st?.closest?.(".recs,.filters,.chips,select,input,textarea")) return;
+  if ($("#sheet").open) return $("#sheet").close();
+  if (document.querySelector("dialog[open]")) return;
+  if ((history.state?.d || 0) > 0) history.back();
+}, { passive: true });
+
+/* 重新點擊首頁：清掉程式快取後重新載入整個網站（海報圖快取保留） */
+function refreshSite() {
+  toast("重新整理中...");
+  const go = () => location.reload();
+  if (!window.caches) return go();
+  caches.keys().then(ks => Promise.all(ks.filter(k => !/img/i.test(k)).map(k => caches.delete(k)))).then(go, go);
+}
+
 updateCount();
+history.replaceState({ s: { t: "home", mode: "home", plat: homePlat, type: homeType, genre: homeGenre }, d: history.state?.d || 0 }, "");
+navRestoring = true;
 showHome();
+navRestoring = false;
 </script>
 </body>
 </html>
