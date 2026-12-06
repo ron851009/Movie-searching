@@ -792,7 +792,7 @@ async function loadProviders(box, item, initialLinks, titleLinks) {
     const tmdbLink = httpsUrl(tw?.link)?.href || "";
     box.innerHTML = uniq.map(({ provider_name: name, logo_path: logo }) => {
       const platform = PLATFORMS.find(p => p.match.test(name));
-      const label = item._plat ? `▶ 在 ${name} 開啟` : `▶ ${name}`;
+      const label = item._plat ? `在 ${name} 開啟` : name;
       const { href, fallback, copy } = providerDestination(platform, title, tmdbLink, links[platform?.key]);
       return href
         ? `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform?.key || ""}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(title) : ""}">${logoImg(logo)}${esc(label)}</a>`
