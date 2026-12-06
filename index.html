@@ -30,7 +30,7 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:var(--surface);white-space:nowrap}
 .chip{display:inline-flex;align-items:center;justify-content:center}
-.plogo{width:22px;height:22px;border-radius:6px;margin-right:8px;flex:none;object-fit:cover;background:#fff1}
+.plogo,.movie img.plogo,.sheet img.plogo{width:22px;height:22px;aspect-ratio:1/1;border-radius:6px;margin-right:8px;flex:none;object-fit:cover;display:inline-block;background:#fff1}
 .chip.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:700}
 .seg{display:inline-flex;margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{min-height:38px;padding:0 20px;background:var(--surface);border:0}
@@ -132,7 +132,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
   .search-area{max-width:640px}
   #grid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
   .movie{grid-template-columns:130px 1fr;gap:16px;padding:16px}
-  .movie img,.noposter{width:130px}
+  .movie img:not(.plogo),.noposter{width:130px}
   .info h2{font-size:19px}
   .overview{-webkit-line-clamp:4;font-size:15px}
   dialog{margin:auto;border-radius:20px;padding-bottom:22px}
