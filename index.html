@@ -262,7 +262,7 @@ function cardHTML(item) {
       <div class="info">
         <h2>${esc(title)}</h2>
         ${orig && orig !== title ? `<p class="orig">${esc(orig)}</p>` : ""}
-        <p class="meta">${esc(year)}　${type}</p>
+        <p class="meta">${esc(year)}　${type}${item.media_type === "tv" ? `<span class="seasons"></span>` : ""}</p>
         <p class="overview">${esc(item.overview || "暫無劇情簡介")}</p>
         <div class="providers">${provHTML}</div>
         <button class="wl-btn${saved ? " saved" : ""}" type="button" data-action="wl">${saved ? "✓ 已在晚點看" : "＋ 晚點看"}</button>
@@ -278,6 +278,29 @@ function render(list, emptyMsg) {
   list.filter(i => !i._plat).forEach(item => {
     loadProviders(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"] .providers`), item);
   });
+  list.filter(i => i.media_type === "tv").forEach(item => {
+    loadSeasons(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"] .seasons`), item.id);
+  });
+}
+
+/* 影集：顯示每一季的集數，例如「一季 10集；二季 11集」（不含特別篇） */
+const tvCache = new Map();
+const CN = "零一二三四五六七八九";
+const cn = n => n < 10 ? CN[n] : n < 20 ? "十" + (n % 10 ? CN[n % 10] : "")
+  : n < 100 ? CN[Math.floor(n / 10)] + "十" + (n % 10 ? CN[n % 10] : "") : String(n);
+
+async function loadSeasons(el, id) {
+  if (!el) return;
+  try {
+    if (!tvCache.has(id)) {
+      const p = tmdb(`/tv/${id}`).then(d => (d.seasons || []).filter(s => s.season_number > 0));
+      p.catch(() => tvCache.delete(id));
+      tvCache.set(id, p);
+    }
+    const seasons = await tvCache.get(id);
+    if (!el.isConnected || !seasons.length) return;
+    el.textContent = "　" + seasons.map(s => `${cn(s.season_number)}季 ${s.episode_count ? s.episode_count + "集" : "集數未定"}`).join("；");
+  } catch {}
 }
 
 function setTabs() {
