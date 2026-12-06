@@ -126,6 +126,10 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 .share{width:100%;height:48px;margin-top:12px;border-radius:12px;border:1px solid var(--accent);background:transparent;color:var(--accent)}
 #toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + var(--safe-b) + 14px);transform:translateX(-50%);max-width:90vw;background:var(--text);color:#14161b;padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
 #toast.show{opacity:1}
+#prefDialog{max-height:90vh;overflow-y:auto}
+.psec{margin:14px 0 8px;font-size:14px;font-weight:700;color:var(--text)}
+.pgrid{display:flex;flex-wrap:wrap;gap:8px}
+.chip.rec-chip{border-color:var(--accent)}
 
 @media (min-width:700px){
   .logo{font-size:20px}
@@ -199,6 +203,23 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
   </form>
 </dialog>
 
+<dialog id="prefDialog">
+  <form method="dialog">
+    <h2>你喜歡看什麼？</h2>
+    <p>選幾個喜歡的類型，首頁「為你推薦」會從所有串流平台挑 50 部給你。之後可以隨時調整。</p>
+    <div class="psec">想看</div>
+    <div class="pgrid" id="pType"></div>
+    <div class="psec">喜歡的類型（可複選）</div>
+    <div class="pgrid" id="pGenres"></div>
+    <div class="psec">偏好語言（不選＝不限）</div>
+    <div class="pgrid" id="pLangs"></div>
+    <div class="row">
+      <button type="button" id="prefSkip">先略過</button>
+      <button class="primary" type="button" id="prefSave">開始推薦</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="toast"></div>
 
 <dialog id="sheet" class="sheet"><div class="sheet-in" id="sheetBody"></div></dialog>
@@ -268,7 +289,7 @@ let items = new Map();
 let lastList = [];
 let platforms = PLATFORMS.map(p => ({ ...p }));
 let platPromise = null;
-let homePlat = "netflix", homeType = "movie", homeGenre = "";
+let homePlat = "rec", homeType = "movie", homeGenre = "";
 /* TMDB 的類型編號。影集在 TMDB 沒有「恐怖」「驚悚」分類，最接近的是「懸疑」「犯罪」 */
 const GENRES = {
   movie: [["", "全部"], ["28", "動作"], ["18", "劇情"], ["35", "喜劇"], ["27", "恐怖"], ["53", "驚悚"], ["878", "科幻"], ["16", "動畫"], ["10749", "愛情"], ["80", "犯罪"], ["9648", "懸疑"], ["12", "冒險"], ["14", "奇幻"]],
@@ -523,10 +544,18 @@ function ensurePlatforms() {
 
 function renderHomeBar() {
   const isNew = view === "new", f = FS[isNew ? "new" : "home"];
+  const rec = !isNew && homePlat === "rec";
   const chips = platforms.map(p => [p.key, p.name, p.logo]);
   if (isNew) chips.unshift(["all", "全部平台"]);
+  else chips.unshift(["rec", "為你推薦"]);
   $("#platChips").innerHTML = chips.map(([k, n, lg]) =>
-    `<button class="chip${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${logoImg(lg)}${esc(n)}</button>`).join("");
+    `<button class="chip${k === "rec" ? " rec-chip" : ""}${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${logoImg(lg)}${esc(n)}</button>`).join("");
+  $("#typeSeg").hidden = rec;
+  $("#filters").hidden = rec;
+  if (rec) {
+    $("#genreChips").innerHTML = `<button class="chip sm" type="button" data-editpref="1">✎ 調整我的偏好</button>`;
+    return;
+  }
   document.querySelectorAll("#typeSeg button").forEach(b => b.classList.toggle("active", b.dataset.type === homeType));
   $("#genreChips").innerHTML = GENRES[homeType].map(([gid, name]) =>
     `<button class="chip sm${gid === homeGenre ? " active" : ""}" type="button" data-genre="${gid}">${name}</button>`).join("");
@@ -569,7 +598,8 @@ function homeParams(isNew) {
 
 async function loadHome() {
   const id = ++token, isNew = view === "new", f = FS[isNew ? "new" : "home"];
-  if (!(isNew && homePlat === "all") && !platforms.some(p => p.key === homePlat)) homePlat = platforms[0].key;
+  if (!(isNew && homePlat === "all") && !(!isNew && homePlat === "rec") && !platforms.some(p => p.key === homePlat)) homePlat = isNew ? "all" : "rec";
+  if (homePlat === "rec") return loadRec(id);
   const all = homePlat === "all";
   navSave({ t: "home", mode: view, plat: homePlat, type: homeType, genre: homeGenre, fs: { ...f } });
   const p = all ? { name: "所有平台" } : platforms.find(x => x.key === homePlat);
@@ -594,6 +624,132 @@ async function loadHome() {
     if (list.length) setStatus(`${esc(label)}（共 ${list.length} 部${ranked ? "，依 TMDB 熱門度排序，不是平台官方榜單" : "，資料來自 TMDB"}）`);
   } catch (e) { if (id === token) showError(e); }
 }
+
+/* ---------- 為你推薦：依使用者偏好，跨所有平台挑 50 部 ---------- */
+/* [代號, 中文名稱, 電影類型編號, 影集類型編號]。影集沒有恐怖、愛情分類，選了只會套用到電影 */
+const PREF_GENRES = [
+  ["action", "動作", 28, 10759], ["adventure", "冒險", 12, 10759], ["drama", "劇情", 18, 18], ["comedy", "喜劇", 35, 35],
+  ["horror", "恐怖", 27, null], ["thriller", "驚悚", 53, 9648], ["mystery", "懸疑", 9648, 9648], ["crime", "犯罪", 80, 80],
+  ["scifi", "科幻", 878, 10765], ["fantasy", "奇幻", 14, 10765], ["animation", "動畫", 16, 16], ["romance", "愛情", 10749, null],
+  ["family", "家庭", 10751, 10751], ["documentary", "紀錄片", 99, 99], ["war", "戰爭", 10752, 10768]
+];
+const PREF_TYPES = [["both", "電影＋影集"], ["movie", "只看電影"], ["tv", "只看影集"]];
+const PREF_LANGS = [["zh", "華語"], ["ja", "日語"], ["ko", "韓語"], ["en", "英語"]];
+const getPrefs = () => store.get("prefs", null);
+let prefDraft = null;
+
+function prefSummary(pf) {
+  const names = pf.genres.map(g => PREF_GENRES.find(x => x[0] === g)?.[1]).filter(Boolean);
+  const t = PREF_TYPES.find(x => x[0] === pf.type)?.[1] || "";
+  const l = pf.langs.map(c => PREF_LANGS.find(x => x[0] === c)?.[1]).filter(Boolean).join("、");
+  return [t, names.length ? (names.slice(0, 3).join("、") + (names.length > 3 ? " 等" : "")) : "各種類型", l].filter(Boolean).join("・");
+}
+
+function renderPrefDialog() {
+  const d = prefDraft, chip = (attr, v, n, on) => `<button class="chip sm${on ? " active" : ""}" type="button" ${attr}="${v}">${n}</button>`;
+  $("#pType").innerHTML = PREF_TYPES.map(([v, n]) => chip("data-ptype", v, n, d.type === v)).join("");
+  $("#pGenres").innerHTML = PREF_GENRES.map(([v, n]) => chip("data-pgenre", v, n, d.genres.includes(v))).join("");
+  $("#pLangs").innerHTML = PREF_LANGS.map(([v, n]) => chip("data-plang", v, n, d.langs.includes(v))).join("");
+}
+
+function openPrefDialog() {
+  if ($("#prefDialog").open) return;
+  const pf = getPrefs() || { type: "both", genres: [], langs: [] };
+  prefDraft = { type: pf.type, genres: [...pf.genres], langs: [...pf.langs] };
+  renderPrefDialog();
+  $("#prefDialog").showModal();
+  document.activeElement?.blur();
+}
+
+function savePrefs(pf) {
+  store.set("prefs", pf);
+  if ($("#prefDialog").open) $("#prefDialog").close();
+  if (!apiKey) return openKeyDialog();
+  if (view === "home" && homePlat === "rec") loadHome();
+}
+
+async function buildRecs(pf) {
+  const types = pf.type === "both" ? ["movie", "tv"] : [pf.type];
+  const provIds = platforms.map(p => p.id).join("|");
+  const today = new Date().toISOString().slice(0, 10);
+  const langs = pf.langs.length ? pf.langs : [""];
+  const pages = langs.length > 1 ? [1, 2] : [1, 2, 3];
+  const wl = getWatchlist();
+  const watched = new Set(wl.filter(x => x.watched).map(keyOf));
+  const gidsOf = t => [...new Set(pf.genres.map(g => PREF_GENRES.find(x => x[0] === g)?.[t === "movie" ? 2 : 3]).filter(Boolean))];
+
+  /* 參考你打高分或收藏的片，和它們相似的作品會往前排 */
+  const seeds = [...wl.filter(x => x.myRating >= 8), ...wl.filter(x => !x.watched).reverse()]
+    .filter((x, i, a) => types.includes(x.media_type) && a.findIndex(y => keyOf(y) === keyOf(x)) === i).slice(0, 3);
+  const boost = new Set();
+  const seedJobs = seeds.map(s => tmdb(`/${s.media_type}/${s.id}/recommendations`, { language: "zh-TW" })
+    .then(d => (d.results || []).forEach(r => boost.add(`${s.media_type}:${r.id}`))).catch(() => {}));
+
+  const cand = new Map(), jobs = [];
+  for (const t of types) {
+    const gids = gidsOf(t);
+    if (pf.genres.length && !gids.length) continue;
+    const dk = t === "tv" ? "first_air_date" : "primary_release_date";
+    for (const lang of langs) for (const page of pages) {
+      const p = {
+        language: "zh-TW", watch_region: "TW", with_watch_monetization_types: "flatrate|free|ads",
+        with_watch_providers: provIds, sort_by: "popularity.desc", "vote_count.gte": 50, "vote_average.gte": 6, [dk + ".lte"]: today, page
+      };
+      if (gids.length) p.with_genres = gids.join("|");
+      if (lang) p.with_original_language = lang;
+      jobs.push(tmdb(`/discover/${t}`, p).then(d => (d.results || []).forEach(i => {
+        const o = { ...i, media_type: t, _rank: 0, _plat: "" }, k = keyOf(o);
+        if (o.poster_path && !watched.has(k) && !cand.has(k)) cand.set(k, o);
+      })).catch(e => { if (e.message === "NO_KEY" || e.message === "BAD_KEY") throw e; }));
+    }
+  }
+  await Promise.all([...jobs, ...seedJobs]);
+
+  const score = o => {
+    const g = gidsOf(o.media_type), hit = (o.genre_ids || []).filter(x => g.includes(x)).length;
+    return hit * 1.5 + (o.vote_average || 0) * 0.6 + Math.log10((o.popularity || 0) + 1) * 1.2 + (boost.has(keyOf(o)) ? 3 : 0);
+  };
+  return [...cand.values()].map(o => [score(o), o]).sort((a, b) => b[0] - a[0])
+    .slice(0, 50).map(([, o], n) => ({ ...o, _rank: n + 1 }));
+}
+
+async function loadRec(id) {
+  navSave({ t: "home", mode: "home", plat: "rec", type: homeType, genre: homeGenre });
+  renderHomeBar();
+  $("#grid").innerHTML = "";
+  const pf = getPrefs();
+  if (!pf) { setStatus("先選擇你喜歡的類型，這裡就會出現推薦給你的片。"); openPrefDialog(); return; }
+  setStatus("正在依你的偏好，從所有平台挑片...");
+  try {
+    const list = await buildRecs(pf);
+    if (id !== token) return;
+    render(list, "目前找不到符合偏好的影片，按「✎ 調整我的偏好」多選幾個類型試試。");
+    if (list.length) setStatus(`為你推薦 ${list.length} 部（${esc(prefSummary(pf))}・所有平台）`);
+  } catch (e) { if (id === token) showError(e); }
+}
+
+$("#prefDialog").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b || !prefDraft) return;
+  if (b.dataset.ptype) prefDraft.type = b.dataset.ptype;
+  const tog = (arr, v) => arr.includes(v) ? arr.splice(arr.indexOf(v), 1) : arr.push(v);
+  if (b.dataset.pgenre) tog(prefDraft.genres, b.dataset.pgenre);
+  if (b.dataset.plang) tog(prefDraft.langs, b.dataset.plang);
+  if (b.dataset.ptype || b.dataset.pgenre || b.dataset.plang) renderPrefDialog();
+});
+$("#prefSave").addEventListener("click", () => {
+  if (!prefDraft.genres.length) { toast("至少選一個喜歡的類型"); return; }
+  savePrefs(prefDraft);
+  toast("偏好已儲存");
+});
+$("#prefSkip").addEventListener("click", () => {
+  if (getPrefs()) return $("#prefDialog").close();
+  savePrefs({ type: "both", genres: [], langs: [] });
+});
+/* 第一次使用時按 Esc 關掉，也當作略過，避免推薦頁一直空白 */
+$("#prefDialog").addEventListener("cancel", e => {
+  if (!getPrefs()) { e.preventDefault(); savePrefs({ type: "both", genres: [], langs: [] }); }
+});
 
 /* ---------- 搜尋 ---------- */
 function showSearchView() {
@@ -1205,6 +1361,7 @@ $("#keyDialog").addEventListener("close", () => {
 });
 
 $("#homeBar").addEventListener("click", e => {
+  if (e.target.closest("[data-editpref]")) return openPrefDialog();
   const chip = e.target.closest("[data-plat]");
   if (chip) { homePlat = chip.dataset.plat; return loadHome(); }
   const seg = e.target.closest("[data-type]");
@@ -1399,6 +1556,7 @@ history.replaceState({ s: { t: "home", mode: "home", plat: homePlat, type: homeT
 navRestoring = true;
 showHome();
 navRestoring = false;
+if (!getPrefs()) openPrefDialog();
 </script>
 </body>
 </html>
