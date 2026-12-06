@@ -321,7 +321,7 @@ function cardHTML(item) {
           <button class="wl-btn${saved ? " saved" : ""}" type="button" data-action="wl">${saved ? "✓ 已在晚點看" : "＋ 晚點看"}</button>
           <button class="wl-btn" type="button" data-action="detail">ℹ 詳情</button>
           ${view === "watch" ? `<button class="wl-btn seen-btn${item.watched ? " saved" : ""}" type="button" data-action="seen">${item.watched ? "✓ 已看過" : "☐ 標記已看"}</button>` : ""}
-          <a class="wl-btn trailer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title + " 預告片")}" target="_blank" rel="noopener">▶ 預告片</a>
+          <a class="wl-btn trailer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title + " 預告片")}" rel="noopener">▶ 預告片</a>
         </div>
       </div>
     </article>`;
@@ -638,7 +638,7 @@ function openProvider(name, title, link) {
     try { navigator.clipboard?.writeText(title).catch(() => {}); } catch {}
     toast(`已複製片名「${title}」，到平台搜尋欄貼上即可`);
   }
-  window.open(url, "_blank", "noopener");
+  location.href = url;
 }
 
 /* ---------- 晚點看畫面 ---------- */
