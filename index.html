@@ -181,14 +181,34 @@ const store = {
 };
 
 /* 串流平台設定
-   search：網址能直接帶入片名搜尋的平台（一鍵跳轉 + 自動搜尋）
-   home：沒有公開搜尋網址的平台，會開啟平台首頁，並自動複製片名讓你貼上
+   ios、android：行動裝置優先嘗試的 App 入口
+   search、home：無法開啟 App 時使用的網頁入口
    id：TMDB 的平台編號（啟動時會用 TMDB 的台灣平台清單自動校正） */
 const PLATFORMS = [
-  { key: "netflix", name: "Netflix", id: 8, match: /netflix/i, search: q => `https://www.netflix.com/search?q=${q}` },
-  { key: "disney", name: "Disney+", id: 337, match: /disney/i, home: "https://www.disneyplus.com/zh-tw/" },
-  { key: "prime", name: "Prime Video", id: 119, match: /prime video/i, search: q => `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${q}` },
-  { key: "max", name: "HBO Max", id: 1899, match: /^(hbo )?max$/i, home: "https://www.hbomax.com/" }
+  {
+    key: "netflix", name: "Netflix", id: 8, match: /netflix/i,
+    search: q => `https://www.netflix.com/search?q=${q}`,
+    ios: "nflx://www.netflix.com",
+    android: { url: "nflx://www.netflix.com", packageName: "com.netflix.mediaclient" }
+  },
+  {
+    key: "disney", name: "Disney+", id: 337, match: /disney/i,
+    home: "https://www.disneyplus.com/zh-tw/",
+    ios: "disneyplus://",
+    android: { url: "disneyplus://www.disneyplus.com/", packageName: "com.disney.disneyplus" }
+  },
+  {
+    key: "prime", name: "Prime Video", id: 119, match: /prime video/i,
+    search: q => `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${q}`,
+    ios: "aiv://",
+    android: { url: "https://app.primevideo.com/landing", packageName: "com.amazon.avod.thirdpartyclient" }
+  },
+  {
+    key: "max", name: "HBO Max", id: 1899, match: /^(hbo )?max$/i,
+    home: "https://www.hbomax.com/",
+    ios: "hbomax://deeplink",
+    android: { url: "https://play.max.com/", packageName: "com.wbd.stream" }
+  }
 ];
 
 let apiKey = store.get("tmdbKey", "");
@@ -626,19 +646,63 @@ async function loadProviders(box, item) {
   }
 }
 
-/* 一鍵跳轉：能帶搜尋的平台直接搜尋片名；其他平台開啟首頁並自動複製片名 */
-function openProvider(name, title, link) {
-  const q = encodeURIComponent(title);
-  const p = PLATFORMS.find(x => x.match.test(name));
-  let url;
-  if (p?.search) url = p.search(q);
-  else {
-    url = p?.home || link;
-    if (!url) { toast(`「${name}」暫時沒有可開啟的連結`); return; }
-    try { navigator.clipboard?.writeText(title).catch(() => {}); } catch {}
-    toast(`已複製片名「${title}」，到平台搜尋欄貼上即可`);
+let cancelProviderFallback;
+
+/* 網頁無法查詢 App 是否安裝。離開頁面時取消回退，避免從 App 返回後又被導走。 */
+function openAppWithFallback(appUrl, webUrl) {
+  function cancel() {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("pagehide", cancel);
+    cancelProviderFallback = undefined;
   }
-  location.href = url;
+  function onVisibilityChange() {
+    if (document.hidden) cancel();
+  }
+  const timer = setTimeout(() => {
+    cancel();
+    if (!document.hidden) location.href = webUrl;
+  }, 2200);
+  cancelProviderFallback = cancel;
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("pagehide", cancel);
+  try {
+    location.href = appUrl;
+  } catch {
+    cancel();
+    location.href = webUrl;
+  }
+}
+
+function openProvider(name, title, link) {
+  cancelProviderFallback?.();
+  const p = PLATFORMS.find(x => x.match.test(name));
+  const webUrl = p?.search ? p.search(encodeURIComponent(title)) : p?.home || link;
+  if (!webUrl) { toast(`「${name}」暫時沒有可開啟的連結`); return; }
+
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua) && p?.android;
+  const ios = (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) && p?.ios;
+  if (title && (android || ios || !p?.search)) {
+    try {
+      navigator.clipboard?.writeText(title)
+        .then(() => toast(`已複製片名「${title}」，可貼到平台搜尋欄`))
+        .catch(() => {});
+    } catch {}
+  }
+
+  // 直接在按鈕的點擊事件中開啟 App，保留瀏覽器要求的使用者手勢。
+  if (android) {
+    const { url, packageName } = android;
+    const [scheme, target] = url.split("://");
+    const intent = `intent://${target}#Intent;scheme=${scheme};package=${packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+    if (/Chrome\//i.test(ua) && !/; wv\)/i.test(ua)) location.href = intent;
+    else openAppWithFallback(intent, webUrl);
+  } else if (ios) {
+    openAppWithFallback(ios, webUrl);
+  } else {
+    location.href = webUrl;
+  }
 }
 
 /* ---------- 晚點看畫面 ---------- */
