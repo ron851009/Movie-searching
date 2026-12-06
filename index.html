@@ -953,7 +953,7 @@ async function loadProviders(box, item, initialLinks, titleLinks) {
       return href
         ? `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform?.key || ""}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(title) : ""}">${logoImg(logo)}${esc(label)}</a>`
         : `<span class="provider muted">${logoImg(logo)}${esc(name)}</span>`;
-    }).join("") + (tmdbLink ? `<a class="provider" href="${esc(tmdbLink)}" target="_blank" rel="noopener">全部選項</a>` : "");
+    }).join("") + (tmdbLink && !uniq.some(p => PLATFORMS.some(x => x.match.test(p.provider_name))) ? `<a class="provider" href="${esc(tmdbLink)}" target="_blank" rel="noopener">全部選項</a>` : "");
 
     if (!ready) {
       const resolved = (await titleLinks).get(keyOf(item)) || {};
