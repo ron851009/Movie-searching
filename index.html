@@ -29,6 +29,8 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:var(--surface);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;justify-content:center}
+.plogo{width:22px;height:22px;border-radius:6px;margin-right:8px;flex:none;object-fit:cover;background:#fff1}
 .chip.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:700}
 .seg{display:inline-flex;margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{min-height:38px;padding:0 20px;background:var(--surface);border:0}
@@ -203,6 +205,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 
 <script>
 const IMG = "https://image.tmdb.org/t/p/w342";
+const logoImg = path => path ? `<img class="plogo" loading="lazy" src="https://image.tmdb.org/t/p/w92${esc(path)}" alt="" onerror="this.remove()">` : "";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
@@ -511,7 +514,7 @@ function ensurePlatforms() {
     const list = d.results || [];
     const found = PLATFORMS.map(p => {
       const hit = list.filter(x => p.match.test(x.provider_name)).sort((a, b) => a.provider_name.length - b.provider_name.length)[0];
-      return hit ? { ...p, id: hit.provider_id } : null;
+      return hit ? { ...p, id: hit.provider_id, logo: hit.logo_path } : null;
     }).filter(Boolean);
     if (found.length) platforms = found;
   }).catch(e => { platPromise = null; throw e; });
@@ -520,10 +523,10 @@ function ensurePlatforms() {
 
 function renderHomeBar() {
   const isNew = view === "new", f = FS[isNew ? "new" : "home"];
-  const chips = platforms.map(p => [p.key, p.name]);
+  const chips = platforms.map(p => [p.key, p.name, p.logo]);
   if (isNew) chips.unshift(["all", "全部平台"]);
-  $("#platChips").innerHTML = chips.map(([k, n]) =>
-    `<button class="chip${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${esc(n)}</button>`).join("");
+  $("#platChips").innerHTML = chips.map(([k, n, lg]) =>
+    `<button class="chip${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${logoImg(lg)}${esc(n)}</button>`).join("");
   document.querySelectorAll("#typeSeg button").forEach(b => b.classList.toggle("active", b.dataset.type === homeType));
   $("#genreChips").innerHTML = GENRES[homeType].map(([gid, name]) =>
     `<button class="chip sm${gid === homeGenre ? " active" : ""}" type="button" data-genre="${gid}">${name}</button>`).join("");
@@ -776,7 +779,7 @@ async function loadProviders(box, item, initialLinks, titleLinks) {
     const featured = platforms.find(p => p.key === item._plat);
     const tw = item._plat ? null : await getProviders(item.media_type, item.id);
     if (!box.isConnected) return;
-    const all = item._plat ? (featured ? [{ provider_name: featured.name, provider_id: featured.id }] : [])
+    const all = item._plat ? (featured ? [{ provider_name: featured.name, provider_id: featured.id, logo_path: featured.logo }] : [])
       : [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])];
     const uniq = [...new Map(all.map(p => [p.provider_id, p])).values()];
     const card = box.closest(".movie");
@@ -787,13 +790,13 @@ async function loadProviders(box, item, initialLinks, titleLinks) {
     if (!box.isConnected) return;
     const links = ready?.get(keyOf(item)) || {};
     const tmdbLink = httpsUrl(tw?.link)?.href || "";
-    box.innerHTML = uniq.map(({ provider_name: name }) => {
+    box.innerHTML = uniq.map(({ provider_name: name, logo_path: logo }) => {
       const platform = PLATFORMS.find(p => p.match.test(name));
       const label = item._plat ? `▶ 在 ${name} 開啟` : `▶ ${name}`;
       const { href, fallback, copy } = providerDestination(platform, title, tmdbLink, links[platform?.key]);
       return href
-        ? `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform?.key || ""}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(title) : ""}">${esc(label)}</a>`
-        : `<span class="provider muted">${esc(name)}</span>`;
+        ? `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform?.key || ""}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(title) : ""}">${logoImg(logo)}${esc(label)}</a>`
+        : `<span class="provider muted">${logoImg(logo)}${esc(name)}</span>`;
     }).join("") + (tmdbLink ? `<a class="provider" href="${esc(tmdbLink)}" target="_blank" rel="noopener">全部選項</a>` : "");
 
     if (!ready) {
@@ -1088,13 +1091,13 @@ function fillCollProviders() {
       const tw = await getProviders("movie", x.id);
       const box = document.querySelector(`#sheet [data-ck="${CSS.escape(keyOf(x))}"]`);
       if (!box) return;
-      const seen = new Set(), names = [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])]
-        .filter(p => !seen.has(p.provider_id) && seen.add(p.provider_id)).map(p => p.provider_name);
-      box.innerHTML = names.length ? names.map(name => {
+      const seen = new Set(), provs = [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])]
+        .filter(p => !seen.has(p.provider_id) && seen.add(p.provider_id));
+      box.innerHTML = provs.length ? provs.map(({ provider_name: name, logo_path: logo }) => {
         const platform = PLATFORMS.find(p => p.match.test(name));
-        if (!platform) return `<span class="provider muted">${esc(name)}</span>`;
+        if (!platform) return `<span class="provider muted">${logoImg(logo)}${esc(name)}</span>`;
         const { href, fallback, copy } = providerDestination(platform, x.title, "", undefined);
-        return `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform.key}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(x.title) : ""}">${esc(name)}</a>`;
+        return `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform.key}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(x.title) : ""}">${logoImg(logo)}${esc(name)}</a>`;
       }).join("") : `<span class="provider muted">台灣暫無平台</span>`;
     } catch {}
   });
