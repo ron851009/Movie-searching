@@ -283,7 +283,7 @@ function render(list, emptyMsg) {
   });
 }
 
-/* 影集：顯示每一季的集數，例如「一季 10集；二季 11集」（不含特別篇） */
+/* 影集：顯示總共幾季，例如「共三季」（不含特別篇） */
 const tvCache = new Map();
 const CN = "零一二三四五六七八九";
 const cn = n => n < 10 ? CN[n] : n < 20 ? "十" + (n % 10 ? CN[n % 10] : "")
@@ -299,7 +299,7 @@ async function loadSeasons(el, id) {
     }
     const seasons = await tvCache.get(id);
     if (!el.isConnected || !seasons.length) return;
-    el.textContent = "　" + seasons.map(s => `${cn(s.season_number)}季 ${s.episode_count ? s.episode_count + "集" : "集數未定"}`).join("；");
+    el.textContent = `　共${cn(seasons.length)}季`;
   } catch {}
 }
 
