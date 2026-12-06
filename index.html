@@ -181,15 +181,14 @@ const store = {
 };
 
 /* 串流平台設定
-   ios、android：行動裝置優先嘗試的 App 入口
+   ios、android：查不到片頁時使用的 App 入口
    search、home：無法開啟 App 時使用的網頁入口
    id：TMDB 的平台編號（啟動時會用 TMDB 的台灣平台清單自動校正） */
 const PLATFORMS = [
   {
     key: "netflix", name: "Netflix", id: 8, match: /netflix/i,
-    search: q => `https://www.netflix.com/search?q=${q}`,
-    ios: "nflx://www.netflix.com",
-    android: { url: "nflx://www.netflix.com", packageName: "com.netflix.mediaclient" }
+    search: q => `https://www.netflix.com/search/?q=${q}`,
+    android: { packageName: "com.netflix.mediaclient" }
   },
   {
     key: "disney", name: "Disney+", id: 337, match: /disney/i,
@@ -205,9 +204,8 @@ const PLATFORMS = [
   },
   {
     key: "max", name: "HBO Max", id: 1899, match: /^(hbo )?max$/i,
-    home: "https://www.hbomax.com/",
-    ios: "hbomax://deeplink",
-    android: { url: "https://play.max.com/", packageName: "com.wbd.stream" }
+    home: "https://play.hbomax.com/home",
+    android: { url: "https://play.max.com/home", packageName: "com.wbd.stream" }
   }
 ];
 
@@ -322,11 +320,6 @@ function cardHTML(item) {
     ? `<img loading="lazy" src="${IMG}${esc(item.poster_path)}" alt="${esc(title)} 海報">`
     : `<div class="noposter">沒有海報</div>`;
   const rank = item._rank ? `<span class="rank">${item._rank}</span>` : "";
-  let provHTML = `<span class="provider muted">查詢台灣平台中...</span>`;
-  if (item._plat) {
-    const p = platforms.find(x => x.key === item._plat);
-    provHTML = p ? `<button class="provider go-prov" type="button" data-provider="${esc(p.name)}" data-link="" data-title="${esc(title)}">▶ 在 ${esc(p.name)} 開啟</button>` : "";
-  }
   return `
     <article class="movie${item.watched ? " seen" : ""}" data-key="${esc(keyOf(item))}">
       <div class="pw">${poster}${rank}</div>
@@ -336,7 +329,7 @@ function cardHTML(item) {
         <p class="meta">${esc(year)}　${type}${item.media_type === "tv" ? `<span class="seasons"></span>` : ""}</p>
         <p class="rate">${item.vote_average != null ? rateHTML(item.vote_average, item.vote_count) : "TMDB 評分查詢中..."}</p>
         <p class="overview">${esc(item.overview || "暫無劇情簡介")}</p>
-        <div class="providers">${provHTML}</div>
+        <div class="providers"><span class="provider muted">查詢台灣平台中...</span></div>
         <div class="acts">
           <button class="wl-btn${saved ? " saved" : ""}" type="button" data-action="wl">${saved ? "✓ 已在晚點看" : "＋ 晚點看"}</button>
           <button class="wl-btn" type="button" data-action="detail">ℹ 詳情</button>
@@ -352,10 +345,13 @@ function render(list, emptyMsg) {
   const grid = $("#grid");
   if (!list.length) { grid.innerHTML = ""; setStatus(emptyMsg); return; }
   grid.innerHTML = list.map(cardHTML).join("");
-  list.filter(i => !i._plat).forEach(item => {
-    loadProviders(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"] .providers`), item);
+  const titleLinks = getTitleLinks(list);
+  const initialLinks = Promise.race([titleLinks, new Promise(resolve => setTimeout(resolve, 1500))]);
+  list.forEach(item => {
+    const card = grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"]`);
+    loadProviders(card?.querySelector(".providers"), item, initialLinks, titleLinks);
+    loadDetails(card, item);
   });
-  list.forEach(item => loadDetails(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"]`), item));
 }
 
 /* 詳細資料：TMDB 評分、影集總季數（不含特別篇）、YouTube 預告片連結 */
@@ -379,7 +375,7 @@ function pickTrailer(videos) {
 function getDetails(item) {
   const k = keyOf(item);
   if (!detailCache.has(k)) {
-    const p = tmdb(`/${item.media_type}/${item.id}`, { language: "zh-TW", append_to_response: "videos,credits,recommendations", include_video_language: "zh,en,null" });
+    const p = tmdb(`/${item.media_type}/${item.id}`, { language: "zh-TW", append_to_response: "videos,credits,recommendations,external_ids", include_video_language: "zh,en,null" });
     p.catch(() => detailCache.delete(k));
     detailCache.set(k, p);
   }
@@ -615,6 +611,108 @@ async function search() {
 }
 
 /* ---------- 搜尋結果的平台按鈕 ---------- */
+const wikidataCache = new Map();
+
+function httpsUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && !url.port) return url;
+  } catch {}
+}
+
+// 只接受串流平台的片頁。TMDB 的作品首頁有時是宣傳網站或平台首頁。
+function homepageTitleLinks(value) {
+  const url = httpsUrl(value);
+  if (!url) return {};
+  const host = url.hostname.replace(/^www\./, "");
+  const path = url.pathname;
+  if (host === "netflix.com") {
+    const id = path.match(/\/(?:title|watch)\/(\d{6,10})\/?$/)?.[1];
+    if (id) return { netflix: `https://www.netflix.com/title/${id}` };
+  }
+  if (host === "disneyplus.com" && /\/(?:movies|series)\/(?:[\w-]+\/)?[A-Za-z0-9]{12}\/?$|\/browse\/entity-[a-f0-9-]{36}\/?$/i.test(path)) {
+    return { disney: "https://www.disneyplus.com" + path };
+  }
+  if (["primevideo.com", "app.primevideo.com", "amazon.com", "watch.amazon.com"].includes(host)) {
+    const id = path.match(/\/detail\/([\w.-]+)\/?$/)?.[1] || url.searchParams.get("gti") || url.searchParams.get("asin");
+    const prime = primeTitleUrl(id);
+    if (prime) return { prime };
+  }
+  if (["play.hbomax.com", "play.max.com", "hbomax.com", "max.com"].includes(host)) {
+    const max = maxTitleUrl(path.slice(1));
+    if (max) return { max };
+  }
+  return {};
+}
+
+function primeTitleUrl(id) {
+  if (/^amzn\d+\.dv\.gti\.[a-f0-9-]{36}$/i.test(id)) return `https://app.primevideo.com/detail?gti=${id}`;
+  if (/^B[A-Z0-9]{9}$/.test(id)) return `https://app.primevideo.com/detail?asin=${id}`;
+}
+
+function maxTitleUrl(id) {
+  const match = /^((?:movie|show|series)\/(?:[a-f0-9-]{36}|urn:hbo:(?:feature|movie|series|show):[\w-]{21}))\/?$/i.exec(id);
+  if (match) return `https://play.hbomax.com/${match[1].replace(/^series\//, "show/")}`;
+}
+
+function wikidataTitleLinks(claims, type) {
+  const read = (pid, accepts) => {
+    const statements = claims?.[pid] || [];
+    for (const rank of ["preferred", "normal"]) {
+      const value = statements.filter(s => s.rank === rank)
+        .map(s => s.mainsnak?.datavalue?.value)
+        .find(v => typeof v === "string" && accepts(v));
+      if (value) return value;
+    }
+  };
+  const netflix = read("P1874", id => /^\d{6,10}$/.test(id));
+  const disneyBrowse = read("P13902", id => /^entity-[a-f0-9-]{36}$/i.test(id));
+  const disneyLegacy = read(type === "movie" ? "P7595" : "P7596", id => /^[A-Za-z0-9]{12}$/.test(id));
+  const prime = read("P14462", primeTitleUrl) || read("P14440", primeTitleUrl) || read("P8055", primeTitleUrl);
+  const max = read("P8298", maxTitleUrl);
+  const links = {};
+  if (netflix) links.netflix = `https://www.netflix.com/title/${netflix}`;
+  if (disneyBrowse) links.disney = `https://www.disneyplus.com/browse/${disneyBrowse}`;
+  else if (disneyLegacy) links.disney = `https://www.disneyplus.com/${type === "movie" ? "movies/wd" : "series/wp"}/${disneyLegacy}`;
+  if (prime) links.prime = primeTitleUrl(prime);
+  if (max) links.max = maxTitleUrl(max);
+  return links;
+}
+
+async function getTitleLinks(list) {
+  const details = await Promise.all(list.map(item => getDetails(item).catch(() => null)));
+  const ids = [...new Set(details.map(d => d?.external_ids?.wikidata_id))]
+    .filter(id => /^Q[1-9]\d*$/.test(id) && !wikidataCache.has(id));
+
+  for (let i = 0; i < ids.length; i += 50) {
+    const batch = ids.slice(i, i + 50);
+    const url = new URL("https://www.wikidata.org/w/api.php");
+    url.search = new URLSearchParams({
+      action: "wbgetentities", props: "claims", format: "json", origin: "*", ids: batch.join("|")
+    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const lookup = fetch(url, { credentials: "omit", signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) throw new Error("Wikidata HTTP " + res.status);
+        const data = await res.json();
+        if (!data.entities) throw new Error("Wikidata 回應缺少條目");
+        return data.entities;
+      }).catch(() => {
+        batch.forEach(id => wikidataCache.delete(id));
+        return {};
+      }).finally(() => clearTimeout(timeout));
+    batch.forEach(id => wikidataCache.set(id, lookup.then(entities => entities[id]?.claims)));
+  }
+
+  const entries = await Promise.all(list.map(async (item, index) => {
+    const d = details[index];
+    const claims = await wikidataCache.get(d?.external_ids?.wikidata_id);
+    return [keyOf(item), { ...wikidataTitleLinks(claims, item.media_type), ...homepageTitleLinks(d?.homepage) }];
+  }));
+  return new Map(entries);
+}
+
 function getProviders(type, id) {
   const k = `${type}:${id}`;
   if (!providerCache.has(k)) {
@@ -625,20 +723,46 @@ function getProviders(type, id) {
   return providerCache.get(k);
 }
 
-async function loadProviders(box, item) {
+async function loadProviders(box, item, initialLinks, titleLinks) {
   if (!box) return;
   const title = item.title || item.name || "";
   try {
-    const tw = await getProviders(item.media_type, item.id);
+    const featured = platforms.find(p => p.key === item._plat);
+    const tw = item._plat ? null : await getProviders(item.media_type, item.id);
     if (!box.isConnected) return;
-    const all = [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])];
+    const all = item._plat ? (featured ? [{ provider_name: featured.name, provider_id: featured.id }] : [])
+      : [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])];
     const uniq = [...new Map(all.map(p => [p.provider_id, p])).values()];
     const card = box.closest(".movie");
-    if (card) { card.dataset.provs = uniq.map(p => p.provider_name).join("|"); applyWatchFilter(); }
+    if (card && !item._plat) { card.dataset.provs = uniq.map(p => p.provider_name).join("|"); applyWatchFilter(); }
     if (!uniq.length) { box.innerHTML = `<span class="provider muted">台灣目前沒有查到訂閱／免費平台</span>`; return; }
-    box.innerHTML = uniq.map(p =>
-      `<button class="provider go-prov" type="button" data-provider="${esc(p.provider_name)}" data-link="${esc(tw.link || "")}" data-title="${esc(title)}">▶ ${esc(p.provider_name)}</button>`
-    ).join("") + (tw.link ? `<a class="provider" href="${esc(tw.link)}" target="_blank" rel="noopener">全部選項</a>` : "");
+
+    const ready = await initialLinks;
+    if (!box.isConnected) return;
+    const links = ready?.get(keyOf(item)) || {};
+    const tmdbLink = httpsUrl(tw?.link)?.href || "";
+    box.innerHTML = uniq.map(({ provider_name: name }) => {
+      const platform = PLATFORMS.find(p => p.match.test(name));
+      const label = item._plat ? `▶ 在 ${name} 開啟` : `▶ ${name}`;
+      const { href, fallback, copy } = providerDestination(platform, title, tmdbLink, links[platform?.key]);
+      return href
+        ? `<a class="provider go-prov" href="${esc(href)}" data-platform="${platform?.key || ""}" data-fallback="${esc(fallback)}" data-copy="${copy ? esc(title) : ""}">${esc(label)}</a>`
+        : `<span class="provider muted">${esc(name)}</span>`;
+    }).join("") + (tmdbLink ? `<a class="provider" href="${esc(tmdbLink)}" target="_blank" rel="noopener">全部選項</a>` : "");
+
+    if (!ready) {
+      const resolved = (await titleLinks).get(keyOf(item)) || {};
+      if (!box.isConnected) return;
+      for (const a of box.querySelectorAll("a[data-platform]")) {
+        const platform = PLATFORMS.find(p => p.key === a.dataset.platform);
+        const url = resolved[platform?.key];
+        if (!url) continue;
+        const destination = providerDestination(platform, title, tmdbLink, url);
+        a.href = destination.href;
+        a.dataset.fallback = destination.fallback;
+        a.dataset.copy = "";
+      }
+    }
   } catch (e) {
     if (e.message === "BAD_KEY" || e.message === "NO_KEY") return;
     console.error(e);
@@ -649,7 +773,7 @@ async function loadProviders(box, item) {
 let cancelProviderFallback;
 
 /* 網頁無法查詢 App 是否安裝。離開頁面時取消回退，避免從 App 返回後又被導走。 */
-function openAppWithFallback(appUrl, webUrl) {
+function scheduleWebFallback(webUrl) {
   function cancel() {
     clearTimeout(timer);
     document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -666,43 +790,24 @@ function openAppWithFallback(appUrl, webUrl) {
   cancelProviderFallback = cancel;
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pagehide", cancel);
-  try {
-    location.href = appUrl;
-  } catch {
-    cancel();
-    location.href = webUrl;
-  }
 }
 
-function openProvider(name, title, link) {
-  cancelProviderFallback?.();
-  const p = PLATFORMS.find(x => x.match.test(name));
-  const webUrl = p?.search ? p.search(encodeURIComponent(title)) : p?.home || link;
-  if (!webUrl) { toast(`「${name}」暫時沒有可開啟的連結`); return; }
-
+function providerDestination(platform, title, link, titleUrl) {
+  const webUrl = titleUrl || (platform?.search ? platform.search(encodeURIComponent(title)) : platform?.home || link);
   const ua = navigator.userAgent;
-  const android = /Android/i.test(ua) && p?.android;
-  const ios = (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) && p?.ios;
-  if (title && (android || ios || !p?.search)) {
-    try {
-      navigator.clipboard?.writeText(title)
-        .then(() => toast(`已複製片名「${title}」，可貼到平台搜尋欄`))
-        .catch(() => {});
-    } catch {}
-  }
-
-  // 直接在按鈕的點擊事件中開啟 App，保留瀏覽器要求的使用者手勢。
+  const android = /Android/i.test(ua) && platform?.android;
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const copy = !titleUrl && !!platform && (android || ios || !platform.search);
   if (android) {
-    const { url, packageName } = android;
-    const [scheme, target] = url.split("://");
-    const intent = `intent://${target}#Intent;scheme=${scheme};package=${packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
-    if (/Chrome\//i.test(ua) && !/; wv\)/i.test(ua)) location.href = intent;
-    else openAppWithFallback(intent, webUrl);
-  } else if (ios) {
-    openAppWithFallback(ios, webUrl);
-  } else {
-    location.href = webUrl;
+    const [scheme, target] = (titleUrl || android.url || webUrl).split("://");
+    const href = `intent://${target}#Intent;scheme=${scheme};package=${android.packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+    const chrome = /Chrome\//i.test(ua) && !/; wv\)/i.test(ua);
+    return { href, fallback: chrome ? "" : webUrl, copy };
   }
+  if (ios && !titleUrl && platform?.ios) {
+    return { href: platform.ios, fallback: webUrl, copy };
+  }
+  return { href: webUrl, fallback: "", copy };
 }
 
 /* ---------- 晚點看畫面 ---------- */
@@ -832,8 +937,21 @@ $("#homeBar").addEventListener("click", e => {
 });
 
 $("#grid").addEventListener("click", e => {
-  const prov = e.target.closest("button[data-provider]");
-  if (prov) return openProvider(prov.dataset.provider, prov.dataset.title, prov.dataset.link);
+  const prov = e.target.closest("a[data-platform]");
+  if (prov) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    cancelProviderFallback?.();
+    const { fallback, copy } = prov.dataset;
+    if (fallback) scheduleWebFallback(fallback);
+    if (copy) {
+      try {
+        navigator.clipboard?.writeText(copy)
+          .then(() => toast(`已複製片名「${copy}」，可貼到平台搜尋欄`))
+          .catch(() => {});
+      } catch {}
+    }
+    return;
+  }
   const wl = e.target.closest('[data-action="wl"]');
   if (wl) return toggleWatchlist(wl.closest(".movie").dataset.key);
   const dt = e.target.closest('[data-action="detail"]');
