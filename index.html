@@ -67,6 +67,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 .row{display:flex;gap:10px;margin-top:16px}
 .row button{flex:1;height:48px;border-radius:12px;border:1px solid var(--line);background:transparent}
 .row .primary{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:700}
+.share{width:100%;height:48px;margin-top:12px;border-radius:12px;border:1px solid var(--accent);background:transparent;color:var(--accent)}
 #toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + var(--safe-b) + 14px);transform:translateX(-50%);max-width:90vw;background:var(--text);color:#14161b;padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
 #toast.show{opacity:1}
 
@@ -116,6 +117,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
     <h2>輸入 TMDB API Key</h2>
     <p>到 themoviedb.org 的帳號設定 → API 申請。Key 只會存在這支手機的瀏覽器裡，不會寫進程式碼。</p>
     <input id="keyInput" type="password" placeholder="貼上 API Key（v3）或讀取權杖（v4）" autocomplete="off">
+    <button class="share" type="button" id="shareBtn">🔗 複製分享連結（含我的 Key）</button>
     <div class="row">
       <button type="button" id="keyCancel">取消</button>
       <button class="primary" value="ok">儲存</button>
@@ -148,6 +150,25 @@ const PLATFORMS = [
 ];
 
 let apiKey = store.get("tmdbKey", "");
+
+/* 想把 Key 直接寫死在程式裡：貼在下面的引號中。
+   注意：公開的 GitHub repo 任何人都看得到這串文字，建議改用「分享連結」。 */
+const DEFAULT_KEY = "";
+
+/* 分享連結：網址後面加 ?key=你的Key，打開後會自動存起來，並把 Key 從網址列移除 */
+(() => {
+  const p = new URLSearchParams(location.search);
+  const k = (p.get("key") || "").trim();
+  if (k) {
+    apiKey = k;
+    store.set("tmdbKey", k);
+    p.delete("key");
+    const rest = p.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  }
+})();
+if (!apiKey && DEFAULT_KEY) apiKey = DEFAULT_KEY;
+
 let view = "home";            // home / search / watch
 let token = 0;                // 每次切換畫面就加一，避免舊的請求蓋掉新畫面
 let items = new Map();
@@ -445,6 +466,21 @@ $("#navSearch").addEventListener("click", () => {
 $("#navWatch").addEventListener("click", showWatchlist);
 $("#navKey").addEventListener("click", openKeyDialog);
 $("#keyCancel").addEventListener("click", () => $("#keyDialog").close("cancel"));
+$("#shareBtn").addEventListener("click", async () => {
+  const k = $("#keyInput").value.trim() || apiKey;
+  if (!k) { toast("請先輸入 API Key"); return; }
+  const url = `${location.origin}${location.pathname}?key=${encodeURIComponent(k)}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("已複製分享連結，貼給朋友即可");
+  } catch {
+    const box = $("#keyInput");
+    box.type = "text";
+    box.value = url;
+    box.select();
+    toast("請手動長按複製上面的連結");
+  }
+});
 $("#keyDialog").addEventListener("close", () => {
   if ($("#keyDialog").returnValue !== "ok") return;
   apiKey = $("#keyInput").value.trim();
