@@ -180,7 +180,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
   <button type="button" id="navHome" class="active"><span class="ico">🏠</span>首頁</button>
   <button type="button" id="navNew"><span class="ico">🆕</span>新片</button>
   <button type="button" id="navSearch"><span class="ico">🔍</span>搜尋</button>
-  <button type="button" id="navWatch"><span class="ico">📌</span>晚點看<span id="watchCount"></span></button>
+  <button type="button" id="navWatch"><span class="ico">📌</span>晚點看</button>
   <button type="button" id="navKey"><span class="ico">🔑</span>API Key</button>
 </nav>
 
@@ -314,8 +314,6 @@ const slim = i => ({
   vote_average: i.vote_average, vote_count: i.vote_count
 });
 function updateCount() {
-  const n = getWatchlist().filter(x => !x.watched).length;
-  $("#watchCount").textContent = n ? ` ${n}` : "";
   if (view === "watch") { syncWatchBar(); renderListBar(); }
 }
 function toggleWatchlist(key) {
@@ -472,10 +470,10 @@ async function toggleDetail(card) {
 
 /* 點相似推薦：用單獨一張卡片開啟，可再展開詳情繼續往下找 */
 function openRec(key) {
-  if ($("#sheet").open) $("#sheet").close();
   const it = recMap.get(key);
   if (!it) return;
   navPush({ t: "rec", key });
+  closeSheetSilently();
   view = "search";
   token++;
   lastList = [it];
@@ -932,7 +930,10 @@ function pickRandom() {
 /* ---------- 自訂片單 ---------- */
 const getLists = () => store.get("lists", []);
 const rateSel = it => `<select class="myrate" aria-label="我的評分"><option value="">我的評分</option>${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}"${it.myRating === n ? " selected" : ""}>${n} 分</option>`).join("")}</select>`;
-function openSheet(html) { $("#sheetBody").innerHTML = html; if (!$("#sheet").open) { $("#sheet").showModal(); document.activeElement?.blur(); } }
+function openSheet(html) {
+  $("#sheetBody").innerHTML = html;
+  if (!$("#sheet").open) { navPushSheet(); $("#sheet").showModal(); document.activeElement?.blur(); }
+}
 
 function renderListBar() {
   const all = getWatchlist().filter(x => (wf.status === "seen") === !!x.watched), chip = (id, t) => `<button class="chip sm${wf.list === id ? " active" : ""}" type="button" data-list="${id}">${t}</button>`;
@@ -1051,7 +1052,7 @@ function toggleFollow(el) {
 }
 function showWorks() {
   navPush({ t: "works" });
-  $("#sheet").close();
+  closeSheetSilently();
   view = "search"; token++;
   lastList = personWorks.slice(0, 40);
   setTabs(); render(lastList, "");
@@ -1267,18 +1268,87 @@ $("#histBar").addEventListener("click", e => {
 $("#searchBox").addEventListener("input", renderHist);
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 
-/* ---------- 上一頁（左滑）與重新整理 ---------- */
-let navRestoring = false;
+/* ---------- 上一頁（左滑）與重新整理 ----------
+   每一個「畫面」與「彈出的選單（系列、人物…）」都是一筆歷史紀錄，
+   離開前把畫面內容存起來，返回時原樣還原（包含系列選單本身）。 */
+let navRestoring = false, silentClose = 0, savedOnClose = null;
+let idSeq = Date.now(), curId = idSeq, curP = idSeq;
+const snaps = new Map();
 function navSave(snap) { history.replaceState({ ...history.state, s: snap }, ""); }
+function snapshot(sheetOpen) {
+  return {
+    view, items: new Map(items), lastList, q: $("#searchBox").value,
+    status: $("#status").innerHTML, err: $("#status").classList.contains("error"),
+    homePlat, homeType, homeGenre, fsHome: { ...FS.home }, fsNew: { ...FS.new }, wf: { ...wf },
+    personWorks, collParts, collName,
+    sheet: sheetOpen ? $("#sheetBody").innerHTML : null, sheetKey: $("#sheet").dataset.key || ""
+  };
+}
 function navPush(snap) {
   if (navRestoring) return;
+  snaps.set(curId, snapshot($("#sheet").open));
   history.replaceState({ ...history.state, y: scrollY }, "");
-  history.pushState({ s: snap, d: (history.state?.d || 0) + 1 }, "");
+  curId = ++idSeq; curP = ++idSeq;
+  history.pushState({ s: snap, d: (history.state?.d || 0) + 1, id: curId, p: curP }, "");
 }
+function navPushSheet() {
+  if (navRestoring) return;
+  snaps.set(curId, snapshot(false));
+  history.replaceState({ ...history.state, y: scrollY }, "");
+  curId = ++idSeq;
+  history.pushState({ s: history.state?.s, d: (history.state?.d || 0) + 1, id: curId, p: curP, sheet: 1 }, "");
+}
+function closeSheetSilently() {
+  if ($("#sheet").open) { silentClose++; $("#sheet").close(); }
+}
+/* 使用者自己關掉選單（按關閉、點背景、右滑、Esc）＝回到上一筆紀錄 */
+$("#sheet").addEventListener("close", () => {
+  if (silentClose > 0) { silentClose--; return; }
+  if (navRestoring || !history.state?.sheet) return;
+  snaps.set(curId, snapshot(true)); savedOnClose = curId;
+  history.back();
+});
+function restoreScroll(y) {
+  /* 內容是慢慢載入的，所以每 0.1 秒試著捲回原本的位置 */
+  let n = 0;
+  const t = setInterval(() => { scrollTo(0, y); if (document.documentElement.scrollHeight >= y + innerHeight || ++n > 25) clearInterval(t); }, 100);
+}
+function restoreSnap(sn, samePage, y) {
+  let reload = "";
+  navRestoring = true;
+  try {
+    token++;
+    if (!samePage) {
+      homePlat = sn.homePlat; homeType = sn.homeType; homeGenre = sn.homeGenre;
+      Object.assign(FS.home, sn.fsHome); Object.assign(FS.new, sn.fsNew); Object.assign(wf, sn.wf);
+      personWorks = sn.personWorks; collParts = sn.collParts; collName = sn.collName;
+      lastList = sn.lastList; view = sn.view;
+      $("#searchBox").value = sn.q;
+      if (view === "watch") showWatchlist();
+      else {
+        setTabs();
+        if (view === "home" || view === "new") renderHomeBar();
+        render([...sn.items.values()], "");
+        setStatus(sn.status, sn.err);
+        if (!sn.items.size && (view === "home" || view === "new") && apiKey) reload = "home";
+        else if (!sn.items.size && view === "search" && sn.q.trim()) reload = "search";
+      }
+    }
+    if (sn.sheet != null) {
+      $("#sheetBody").innerHTML = sn.sheet; $("#sheet").dataset.key = sn.sheetKey;
+      if (!$("#sheet").open) $("#sheet").showModal();
+      document.activeElement?.blur();
+    } else closeSheetSilently();
+  } finally { navRestoring = false; }
+  if (reload === "home") loadHome();
+  else if (reload === "search") { navRestoring = true; try { search(); } finally { navRestoring = false; } }
+  restoreScroll(y);
+}
+/* 重新整理後沒有記憶體快照，只能用簡單紀錄重建 */
 function restoreNav(s, y = 0) {
   navRestoring = true;
   try {
-    if ($("#sheet").open) $("#sheet").close();
+    closeSheetSilently();
     if (s.t === "home") { homePlat = s.plat; homeType = s.type; homeGenre = s.genre;
       if (s.fs) Object.assign(FS[s.mode === "new" ? "new" : "home"], s.fs);
       showHome(s.mode); }
@@ -1288,11 +1358,18 @@ function restoreNav(s, y = 0) {
     else if (s.t === "works" && personWorks.length) showWorks();
     else showHome("home");
   } finally { navRestoring = false; }
-  /* 內容是慢慢載入的，所以每 0.1 秒試著捲回原本的位置 */
-  let n = 0;
-  const t = setInterval(() => { scrollTo(0, y); if (document.documentElement.scrollHeight >= y + innerHeight || ++n > 25) clearInterval(t); }, 100);
+  restoreScroll(y);
 }
-addEventListener("popstate", e => { if (e.state?.s) restoreNav(e.state.s, e.state.y || 0); });
+addEventListener("popstate", e => {
+  const st = e.state;
+  if (!st || !st.id) return;
+  if (savedOnClose !== curId) snaps.set(curId, snapshot($("#sheet").open));
+  savedOnClose = null;
+  const sn = snaps.get(st.id), samePage = st.p === curP;
+  curId = st.id; curP = st.p;
+  if (sn) restoreSnap(sn, samePage, st.y || 0);
+  else if (st.s) restoreNav(st.s, st.y || 0);
+});
 
 /* 由左往右滑＝上一頁（從螢幕最邊緣開始的滑動交給 iOS 自己處理，避免重複） */
 let sx = 0, sy = 0, st = null;
@@ -1315,7 +1392,7 @@ function refreshSite() {
 }
 
 updateCount();
-history.replaceState({ s: { t: "home", mode: "home", plat: homePlat, type: homeType, genre: homeGenre }, d: history.state?.d || 0 }, "");
+history.replaceState({ s: { t: "home", mode: "home", plat: homePlat, type: homeType, genre: homeGenre }, d: history.state?.d || 0, id: curId, p: curP }, "");
 navRestoring = true;
 showHome();
 navRestoring = false;
