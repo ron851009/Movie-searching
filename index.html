@@ -21,7 +21,12 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .top{position:sticky;top:0;z-index:10;background:var(--bg);padding:calc(var(--safe-t) + 10px) var(--side) 10px;border-bottom:1px solid var(--line)}
 .logo{background:none;border:0;padding:0;margin:0 0 8px;font-size:18px;font-weight:700;letter-spacing:.02em;text-align:left}
 .search-area{display:flex;gap:8px}
-#searchBox{flex:1;min-width:0;height:48px;padding:0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+.sbox{position:relative;flex:1;min-width:0;display:flex}
+#searchBox::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+.sclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:15px;padding:0}
+.sclear::before{content:"";position:absolute;inset:8px;border-radius:50%;background:#2e3545;z-index:-1}
+.sclear{z-index:0}
+#searchBox{flex:1;min-width:0;height:48px;padding:0 44px 0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
 #searchBox::placeholder{color:var(--muted)}
 .go{height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--accent);color:#1a1405;font-weight:700}
 
@@ -93,7 +98,7 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .toprow{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 .toprow .logo{margin:0}
 .rand{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:14px;white-space:nowrap}
-#histBar{padding:10px var(--side) 0}
+#histBar{padding:10px 0 0}
 .filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-bottom:2px}
 .filters::-webkit-scrollbar{display:none}
 .filters select{flex:none;min-height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:14px}
@@ -157,12 +162,14 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 <div class="top">
   <div class="toprow"><button class="logo" id="homeLink" type="button">🎬 我的串流電影</button><button class="rand" id="randBtn" type="button">🎲 今晚看什麼</button></div>
   <form class="search-area" id="searchForm">
-    <input id="searchBox" type="search" enterkeyhint="search" placeholder="搜尋電影、影集、演員或導演..." autocomplete="off" autocapitalize="off">
+    <div class="sbox">
+      <input id="searchBox" type="search" enterkeyhint="search" placeholder="搜尋電影、影集、演員或導演..." autocomplete="off" autocapitalize="off">
+      <button class="sclear" id="searchClear" type="button" aria-label="清除搜尋文字" hidden>✕</button>
+    </div>
     <button class="go" type="submit">搜尋</button>
   </form>
+  <div id="histBar" class="chips" hidden></div>
 </div>
-
-<div id="histBar" class="chips" hidden></div>
 
 <div id="homeBar" hidden>
   <div class="chips" id="platChips"></div>
@@ -771,18 +778,26 @@ function showSearchView() {
 
 const getHist = () => store.get("history", []);
 function addHist(q) { store.set("history", [q, ...getHist().filter(x => x !== q)].slice(0, 8)); }
+/* 點搜尋框就顯示搜尋紀錄；打字時只留下包含那段文字的紀錄 */
+let histFocus = false;
 function renderHist() {
-  const h = getHist(), fl = store.get("follows", []), box = $("#histBar");
-  const show = view === "search" && !$("#searchBox").value.trim() && !lastList.length && (h.length || fl.length);
+  const text = $("#searchBox").value.trim(), box = $("#histBar");
+  $("#searchClear").hidden = !$("#searchBox").value;
+  const fl = text ? [] : store.get("follows", []);
+  const h = getHist().filter(q => !text || (q !== text && q.toLowerCase().includes(text.toLowerCase())));
+  const open = histFocus || (view === "search" && !text && !lastList.length);
+  const show = open && (h.length || fl.length);
   box.hidden = !show;
   if (!show) return;
   box.innerHTML = fl.map(p => `<button class="chip sm" type="button" data-person="${p.id}">⭐ ${esc(p.name)}</button>`).join("")
     + h.map(q => `<button class="chip sm" type="button" data-q="${esc(q)}">🕘 ${esc(q)}</button>`).join("")
-    + (h.length ? `<button class="chip sm" type="button" data-clear="1">清除</button>` : "");
+    + (h.length && !text ? `<button class="chip sm" type="button" data-clear="1">清除</button>` : "");
 }
+function closeHist() { if (histFocus) { histFocus = false; renderHist(); } }
 
 async function search() {
   const q = $("#searchBox").value.trim();
+  histFocus = false;
   navPush({ t: "search", q });
   view = "search";
   setTabs();
@@ -1452,6 +1467,19 @@ $("#histBar").addEventListener("click", e => {
   if (e.target.closest("[data-clear]")) { store.set("history", []); renderHist(); }
 });
 $("#searchBox").addEventListener("input", renderHist);
+$("#searchBox").addEventListener("focus", () => { histFocus = true; renderHist(); });
+/* 點搜尋框、紀錄、叉叉以外的地方，就收起搜尋紀錄 */
+document.addEventListener("pointerdown", e => {
+  if (!e.target.closest(".sbox,#histBar")) closeHist();
+});
+/* 按住叉叉時不讓輸入框失去焦點，鍵盤才不會收起來 */
+$("#searchClear").addEventListener("pointerdown", e => e.preventDefault());
+$("#searchClear").addEventListener("click", () => {
+  $("#searchBox").value = "";
+  histFocus = true;
+  renderHist();
+  $("#searchBox").focus();
+});
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 
 /* ---------- 上一頁（左滑）與重新整理 ----------
