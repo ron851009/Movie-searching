@@ -130,6 +130,14 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 .psec{margin:14px 0 8px;font-size:14px;font-weight:700;color:var(--text)}
 .pgrid{display:flex;flex-wrap:wrap;gap:8px}
 .chip.rec-chip{border-color:var(--accent)}
+.cyear{margin-left:6px;color:var(--muted);font-size:13px}
+.cacts{display:flex;align-items:center;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
+.cacts::-webkit-scrollbar{display:none}
+.cacts [data-ck]{display:flex;gap:6px;flex:none}
+#sheet .cacts .provider{min-height:34px;padding:4px 10px;font-size:13px;white-space:nowrap;flex:none}
+#sheet .cacts .plogo{width:18px;height:18px;margin-right:6px}
+.cwl{flex:none;min-height:34px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:transparent;font-size:13px;white-space:nowrap}
+.cwl.saved{border-color:var(--accent);color:var(--accent)}
 
 @media (min-width:700px){
   .logo{font-size:20px}
@@ -1231,12 +1239,29 @@ async function openCollection(id) {
     renderColl();
   } catch { openSheet(`<button class="linkbtn x" data-close>關閉</button><p class="sub">暫時無法取得系列資料</p>`); }
 }
+const cwlBtn = (key, saved) => `<button class="cwl${saved ? " saved" : ""}" type="button" data-cwl="${esc(key)}">${saved ? "✓ 晚點看" : "＋ 晚點看"}</button>`;
+/* 系列選單裡的「晚點看」：影片不一定在目前畫面上，所以直接用系列資料存進清單 */
+function toggleCollWL(btn) {
+  const key = btn.dataset.cwl;
+  if (items.has(key)) toggleWatchlist(key);
+  else {
+    const list = getWatchlist(), idx = list.findIndex(x => keyOf(x) === key), it = recMap.get(key);
+    if (idx === -1) { if (!it) return; list.push(slim(it)); toast(`已加入晚點看：${it.title || it.name}`); }
+    else { list.splice(idx, 1); toast(`已移除：${it?.title || it?.name || ""}`); }
+    store.set("watchlist", list);
+    updateCount();
+  }
+  const saved = getWatchlist().some(x => keyOf(x) === key);
+  btn.outerHTML = cwlBtn(key, saved);
+}
 function renderColl() {
-  const w = new Set(getWatchlist().filter(x => x.watched).map(keyOf)), n = collParts.filter(x => w.has(keyOf(x))).length;
+  const all = getWatchlist(), wl = new Set(all.map(keyOf));
+  const w = new Set(all.filter(x => x.watched).map(keyOf)), n = collParts.filter(x => w.has(keyOf(x))).length;
   openSheet(`<button class="linkbtn x" data-close>關閉</button><h3>${esc(collName)}</h3><p class="sub">已觀看 ${n} / ${collParts.length} 部（點圓圈標記已看，點片名開啟）</p>
     <div class="prog"><i style="width:${collParts.length ? n / collParts.length * 100 : 0}%"></i></div>`
     + collParts.map((x, i) => `<div class="crow"><button class="chk${w.has(keyOf(x)) ? " on" : ""}" type="button" data-cpart="${esc(keyOf(x))}" aria-label="標記已看">${w.has(keyOf(x)) ? "✓" : ""}</button>${x.poster_path ? `<img class="cposter" loading="lazy" src="${IMG}${esc(x.poster_path)}" alt="">` : `<div class="cposter"></div>`}
-      <div class="grow"><button class="linkbtn" type="button" data-rec="${esc(keyOf(x))}">${i + 1}. ${esc(x.title)}</button><div data-ck="${esc(keyOf(x))}" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div></div><span class="sub" style="margin:0">${x.release_date.slice(0, 4)}</span></div>`).join(""));
+      <div class="grow"><button class="linkbtn" type="button" data-rec="${esc(keyOf(x))}">${i + 1}. ${esc(x.title)}</button><span class="cyear">${x.release_date.slice(0, 4)}</span>
+      <div class="cacts"><div data-ck="${esc(keyOf(x))}"></div>${cwlBtn(keyOf(x), wl.has(keyOf(x)))}</div></div></div>`).join(""));
   fillCollProviders();
 }
 
@@ -1286,6 +1311,7 @@ document.addEventListener("click", e => {
   if ((el = q("[data-coll]"))) return openCollection(el.dataset.coll);
   if ((el = q("[data-follow]"))) return toggleFollow(el);
   if (q("[data-works]")) return showWorks();
+  if ((el = q("#sheet [data-cwl]"))) return toggleCollWL(el);
   if ((el = q("#sheet [data-rec]"))) return openRec(el.dataset.rec);
   if ((el = q("[data-cpart]"))) return toggleCollSeen(el.dataset.cpart);
   if ((el = q('[data-action="lists"]'))) return openListSheet(el.closest(".movie").dataset.key);
@@ -1537,7 +1563,7 @@ document.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.cl
 document.addEventListener("touchend", e => {
   const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
   if (sx < 24 || dx < 90 || Math.abs(dy) > dx / 2) return;
-  if (st?.closest?.(".recs,.filters,.chips,select,input,textarea")) return;
+  if (st?.closest?.(".recs,.filters,.chips,.cacts,select,input,textarea")) return;
   if ($("#sheet").open) return $("#sheet").close();
   if (document.querySelector("dialog[open]")) return;
   if ((history.state?.d || 0) > 0) history.back();
