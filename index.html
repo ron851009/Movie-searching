@@ -78,8 +78,9 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .bar>span:first-child{width:64px;flex:none}.bar>span:last-child{width:44px;text-align:right;flex:none}
 .bar>div{flex:1}.bar i{display:block;height:12px;border-radius:6px;background:var(--accent)}
 .prog{height:8px;border-radius:4px;background:#232834;overflow:hidden;margin-bottom:6px}.prog i{display:block;height:100%;background:var(--accent)}
-.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
-.row .grow{flex:1;text-align:left;color:var(--text)}
+.crow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.crow .grow{flex:1;min-width:0;text-align:left}
+.cposter{width:56px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:#232834;flex:none}
 .chk{width:26px;height:26px;flex:none;border-radius:50%;border:2px solid #777;background:none;color:#fff;font-size:14px;padding:0}.chk.on{background:#3aa655;border-color:#3aa655}
 .person{display:flex;gap:14px;margin-bottom:10px}.person img{width:96px;aspect-ratio:2/3;object-fit:cover;border-radius:12px}
 [hidden]{display:none!important}
@@ -564,6 +565,7 @@ async function loadHome() {
   const id = ++token, isNew = view === "new", f = FS[isNew ? "new" : "home"];
   if (!(isNew && homePlat === "all") && !platforms.some(p => p.key === homePlat)) homePlat = platforms[0].key;
   const all = homePlat === "all";
+  navSave({ t: "home", mode: view, plat: homePlat, type: homeType, genre: homeGenre, fs: { ...f } });
   const p = all ? { name: "所有平台" } : platforms.find(x => x.key === homePlat);
   const typeName = homeType === "tv" ? "影集" : "電影";
   const gName = homeGenre ? GENRES[homeType].find(g => g[0] === homeGenre)?.[1] || "" : "";
@@ -957,7 +959,7 @@ function openListSheet(key) {
   const it = items.get(key), saved = getWatchlist().find(x => keyOf(x) === key), ls = getLists();
   $("#sheet").dataset.key = key;
   openSheet(`<button class="linkbtn x" data-close>完成</button><h3>加入片單</h3><p class="sub">${esc(it?.title || it?.name || "")}</p>`
-    + (ls.length ? ls.map(l => `<label class="row"><input type="checkbox" data-listchk="${l.id}"${(saved?.lists || []).includes(l.id) ? " checked" : ""}> ${esc(l.icon)} ${esc(l.name)}</label>`).join("") : `<p class="sub">還沒有自訂片單</p>`)
+    + (ls.length ? ls.map(l => `<label class="crow"><input type="checkbox" data-listchk="${l.id}"${(saved?.lists || []).includes(l.id) ? " checked" : ""}> ${esc(l.icon)} ${esc(l.name)}</label>`).join("") : `<p class="sub">還沒有自訂片單</p>`)
     + `<button class="wl-btn" type="button" data-newlist="1">＋ 新增片單</button>`);
 }
 
@@ -1059,7 +1061,7 @@ function renderColl() {
   const w = new Set(getWatchlist().filter(x => x.watched).map(keyOf)), n = collParts.filter(x => w.has(keyOf(x))).length;
   openSheet(`<button class="linkbtn x" data-close>關閉</button><h3>${esc(collName)}</h3><p class="sub">已觀看 ${n} / ${collParts.length} 部（點圓圈標記已看，點片名開啟）</p>
     <div class="prog"><i style="width:${collParts.length ? n / collParts.length * 100 : 0}%"></i></div>`
-    + collParts.map((x, i) => `<div class="row"><button class="chk${w.has(keyOf(x)) ? " on" : ""}" type="button" data-cpart="${esc(keyOf(x))}" aria-label="標記已看">${w.has(keyOf(x)) ? "✓" : ""}</button>
+    + collParts.map((x, i) => `<div class="crow"><button class="chk${w.has(keyOf(x)) ? " on" : ""}" type="button" data-cpart="${esc(keyOf(x))}" aria-label="標記已看">${w.has(keyOf(x)) ? "✓" : ""}</button>${x.poster_path ? `<img class="cposter" loading="lazy" src="${IMG}${esc(x.poster_path)}" alt="">` : `<div class="cposter"></div>`}
       <div class="grow"><button class="linkbtn" type="button" data-rec="${esc(keyOf(x))}">${i + 1}. ${esc(x.title)}</button><div data-ck="${esc(keyOf(x))}" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div></div><span class="sub" style="margin:0">${x.release_date.slice(0, 4)}</span></div>`).join(""));
   fillCollProviders();
 }
@@ -1252,24 +1254,30 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
 
 /* ---------- 上一頁（左滑）與重新整理 ---------- */
 let navRestoring = false;
+function navSave(snap) { history.replaceState({ ...history.state, s: snap }, ""); }
 function navPush(snap) {
   if (navRestoring) return;
+  history.replaceState({ ...history.state, y: scrollY }, "");
   history.pushState({ s: snap, d: (history.state?.d || 0) + 1 }, "");
 }
-function restoreNav(s) {
+function restoreNav(s, y = 0) {
   navRestoring = true;
   try {
     if ($("#sheet").open) $("#sheet").close();
-    if (s.t === "home") { homePlat = s.plat; homeType = s.type; homeGenre = s.genre; showHome(s.mode); }
+    if (s.t === "home") { homePlat = s.plat; homeType = s.type; homeGenre = s.genre;
+      if (s.fs) Object.assign(FS[s.mode === "new" ? "new" : "home"], s.fs);
+      showHome(s.mode); }
     else if (s.t === "watch") showWatchlist();
     else if (s.t === "search") { $("#searchBox").value = s.q || ""; if (s.q) search(); else showSearchView(); }
     else if (s.t === "rec" && recMap.has(s.key)) openRec(s.key);
     else if (s.t === "works" && personWorks.length) showWorks();
     else showHome("home");
   } finally { navRestoring = false; }
-  window.scrollTo({ top: 0 });
+  /* 內容是慢慢載入的，所以每 0.1 秒試著捲回原本的位置 */
+  let n = 0;
+  const t = setInterval(() => { scrollTo(0, y); if (document.documentElement.scrollHeight >= y + innerHeight || ++n > 25) clearInterval(t); }, 100);
 }
-addEventListener("popstate", e => { if (e.state?.s) restoreNav(e.state.s); });
+addEventListener("popstate", e => { if (e.state?.s) restoreNav(e.state.s, e.state.y || 0); });
 
 /* 由左往右滑＝上一頁（從螢幕最邊緣開始的滑動交給 iOS 自己處理，避免重複） */
 let sx = 0, sy = 0, st = null;
