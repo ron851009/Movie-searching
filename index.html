@@ -53,6 +53,13 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .provider.muted{color:var(--muted);font-size:13px;min-height:36px}
 .wl-btn{margin-top:12px;align-self:flex-start;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:transparent}
 .wl-btn.saved{border-color:var(--accent);color:var(--accent)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.acts .wl-btn{margin-top:0}
+.trailer{display:inline-flex;align-items:center;text-decoration:none;color:var(--text)}
+.rate{margin:6px 0 0;font-size:14px;font-weight:700}
+.rate small{font-weight:400;color:var(--muted);font-size:12px}
+.chips.genres{margin-top:10px}
+.chip.sm{min-height:36px;padding:0 14px;font-size:14px}
 
 nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);height:calc(var(--nav-h) + var(--safe-b));padding-bottom:var(--safe-b);background:var(--surface);border-top:1px solid var(--line)}
 nav button{background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--muted)}
@@ -100,6 +107,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
     <button type="button" data-type="movie">電影</button>
     <button type="button" data-type="tv">影集</button>
   </div>
+  <div class="chips genres" id="genreChips"></div>
 </div>
 
 <div id="status" role="status"></div>
@@ -144,9 +152,7 @@ const PLATFORMS = [
   { key: "netflix", name: "Netflix", id: 8, match: /netflix/i, search: q => `https://www.netflix.com/search?q=${q}` },
   { key: "disney", name: "Disney+", id: 337, match: /disney/i, home: "https://www.disneyplus.com/zh-tw/" },
   { key: "prime", name: "Prime Video", id: 119, match: /prime video/i, search: q => `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${q}` },
-  { key: "max", name: "HBO Max", id: 1899, match: /^(hbo )?max$/i, home: "https://www.hbomax.com/" },
-  { key: "apple", name: "Apple TV+", id: 350, match: /apple tv ?(plus|\+)/i, home: "https://tv.apple.com/tw" },
-  { key: "catchplay", name: "CATCHPLAY+", id: 159, match: /catchplay/i, home: "https://www.catchplay.com/tw" }
+  { key: "max", name: "HBO Max", id: 1899, match: /^(hbo )?max$/i, home: "https://www.hbomax.com/" }
 ];
 
 let apiKey = store.get("tmdbKey", "");
@@ -175,7 +181,12 @@ let items = new Map();
 let lastList = [];
 let platforms = PLATFORMS.map(p => ({ ...p }));
 let platPromise = null;
-let homePlat = "netflix", homeType = "movie";
+let homePlat = "netflix", homeType = "movie", homeGenre = "";
+/* TMDB 的類型編號。影集在 TMDB 沒有「恐怖」「驚悚」分類，最接近的是「懸疑」「犯罪」 */
+const GENRES = {
+  movie: [["", "全部"], ["28", "動作"], ["18", "劇情"], ["35", "喜劇"], ["27", "恐怖"], ["53", "驚悚"], ["878", "科幻"], ["16", "動畫"], ["10749", "愛情"], ["80", "犯罪"], ["9648", "懸疑"], ["12", "冒險"], ["14", "奇幻"]],
+  tv: [["", "全部"], ["10759", "動作冒險"], ["18", "劇情"], ["35", "喜劇"], ["80", "犯罪"], ["9648", "懸疑"], ["10765", "科幻奇幻"], ["16", "動畫"]]
+};
 const providerCache = new Map();
 
 let toastTimer;
@@ -212,7 +223,8 @@ const slim = i => ({
   id: i.id, media_type: i.media_type, title: i.title, name: i.name,
   original_title: i.original_title, original_name: i.original_name,
   release_date: i.release_date, first_air_date: i.first_air_date,
-  overview: i.overview, poster_path: i.poster_path
+  overview: i.overview, poster_path: i.poster_path,
+  vote_average: i.vote_average, vote_count: i.vote_count
 });
 function updateCount() {
   const n = getWatchlist().length;
@@ -263,9 +275,13 @@ function cardHTML(item) {
         <h2>${esc(title)}</h2>
         ${orig && orig !== title ? `<p class="orig">${esc(orig)}</p>` : ""}
         <p class="meta">${esc(year)}　${type}${item.media_type === "tv" ? `<span class="seasons"></span>` : ""}</p>
+        <p class="rate">${item.vote_average != null ? rateHTML(item.vote_average, item.vote_count) : "TMDB 評分查詢中..."}</p>
         <p class="overview">${esc(item.overview || "暫無劇情簡介")}</p>
         <div class="providers">${provHTML}</div>
-        <button class="wl-btn${saved ? " saved" : ""}" type="button" data-action="wl">${saved ? "✓ 已在晚點看" : "＋ 晚點看"}</button>
+        <div class="acts">
+          <button class="wl-btn${saved ? " saved" : ""}" type="button" data-action="wl">${saved ? "✓ 已在晚點看" : "＋ 晚點看"}</button>
+          <a class="wl-btn trailer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title + " 預告片")}" target="_blank" rel="noopener">▶ 預告片</a>
+        </div>
       </div>
     </article>`;
 }
@@ -278,28 +294,48 @@ function render(list, emptyMsg) {
   list.filter(i => !i._plat).forEach(item => {
     loadProviders(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"] .providers`), item);
   });
-  list.filter(i => i.media_type === "tv").forEach(item => {
-    loadSeasons(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"] .seasons`), item.id);
-  });
+  list.forEach(item => loadDetails(grid.querySelector(`[data-key="${CSS.escape(keyOf(item))}"]`), item));
 }
 
-/* 影集：顯示總共幾季，例如「共三季」（不含特別篇） */
-const tvCache = new Map();
+/* 詳細資料：TMDB 評分、影集總季數（不含特別篇）、YouTube 預告片連結 */
+const detailCache = new Map();
 const CN = "零一二三四五六七八九";
 const cn = n => n < 10 ? CN[n] : n < 20 ? "十" + (n % 10 ? CN[n % 10] : "")
   : n < 100 ? CN[Math.floor(n / 10)] + "十" + (n % 10 ? CN[n % 10] : "") : String(n);
 
-async function loadSeasons(el, id) {
-  if (!el) return;
+function rateHTML(avg, cnt) {
+  return avg > 0 && cnt > 0
+    ? `TMDB ★ ${Number(avg).toFixed(1)} <small>（${Number(cnt).toLocaleString()} 人評分）</small>`
+    : "TMDB 尚無評分";
+}
+
+function pickTrailer(videos) {
+  const v = (videos?.results || []).filter(x => x.site === "YouTube" && (x.type === "Trailer" || x.type === "Teaser"));
+  const score = x => (x.type === "Trailer" ? 4 : 0) + (x.iso_639_1 === "zh" ? 2 : 0) + (x.official ? 1 : 0);
+  return v.sort((a, b) => score(b) - score(a))[0]?.key || "";
+}
+
+async function loadDetails(card, item) {
+  if (!card) return;
+  const k = keyOf(item);
   try {
-    if (!tvCache.has(id)) {
-      const p = tmdb(`/tv/${id}`).then(d => (d.seasons || []).filter(s => s.season_number > 0));
-      p.catch(() => tvCache.delete(id));
-      tvCache.set(id, p);
+    if (!detailCache.has(k)) {
+      const p = tmdb(`/${item.media_type}/${item.id}`, { language: "zh-TW", append_to_response: "videos", include_video_language: "zh,en,null" });
+      p.catch(() => detailCache.delete(k));
+      detailCache.set(k, p);
     }
-    const seasons = await tvCache.get(id);
-    if (!el.isConnected || !seasons.length) return;
-    el.textContent = `　共${cn(seasons.length)}季`;
+    const d = await detailCache.get(k);
+    if (!card.isConnected) return;
+    const rate = card.querySelector(".rate");
+    if (rate) rate.innerHTML = rateHTML(d.vote_average, d.vote_count);
+    const seasons = card.querySelector(".seasons");
+    if (seasons) {
+      const n = (d.seasons || []).filter(s => s.season_number > 0).length;
+      if (n) seasons.textContent = `　共${cn(n)}季`;
+    }
+    const yt = pickTrailer(d.videos);
+    const a = card.querySelector(".trailer");
+    if (yt && a) a.href = `https://www.youtube.com/watch?v=${yt}`;
   } catch {}
 }
 
@@ -340,6 +376,8 @@ function renderHomeBar() {
   $("#platChips").innerHTML = platforms.map(p =>
     `<button class="chip${p.key === homePlat ? " active" : ""}" type="button" data-plat="${p.key}">${esc(p.name)}</button>`).join("");
   document.querySelectorAll("#typeSeg button").forEach(b => b.classList.toggle("active", b.dataset.type === homeType));
+  $("#genreChips").innerHTML = GENRES[homeType].map(([gid, name]) =>
+    `<button class="chip sm${gid === homeGenre ? " active" : ""}" type="button" data-genre="${gid}">${name}</button>`).join("");
 }
 
 async function showHome() {
@@ -361,19 +399,26 @@ async function loadHome() {
   if (!platforms.some(p => p.key === homePlat)) homePlat = platforms[0].key;
   const p = platforms.find(x => x.key === homePlat);
   const typeName = homeType === "tv" ? "影集" : "電影";
+  const gName = homeGenre ? GENRES[homeType].find(g => g[0] === homeGenre)?.[1] || "" : "";
+  const label = `${p.name} 熱門${gName}${typeName}`;
   renderHomeBar();
   $("#grid").innerHTML = "";
-  setStatus(`正在載入 ${esc(p.name)} 的熱門${typeName}...`);
+  setStatus(`正在載入 ${esc(label)}...`);
   try {
-    const data = await tmdb(`/discover/${homeType}`, {
+    const params = {
       language: "zh-TW", watch_region: "TW", with_watch_providers: p.id,
       with_watch_monetization_types: "flatrate|free|ads", sort_by: "popularity.desc", "vote_count.gte": 20
-    });
+    };
+    if (homeGenre) params.with_genres = homeGenre;
+    const pages = await Promise.all([1, 2].map(page => tmdb(`/discover/${homeType}`, { ...params, page })));
     if (id !== token) return;
-    const list = data.results.filter(i => i.poster_path).slice(0, 10)
+    const seen = new Set();
+    const list = pages.flatMap(d => d.results)
+      .filter(i => i.poster_path && !seen.has(i.id) && seen.add(i.id))
+      .slice(0, 30)
       .map((i, n) => ({ ...i, media_type: homeType, _rank: n + 1, _plat: p.key }));
-    render(list, `目前查不到 ${esc(p.name)} 在台灣的熱門${typeName}。`);
-    if (list.length) setStatus(`${esc(p.name)} 台灣熱門${typeName} Top 10（依 TMDB 熱門度排序，不是平台官方榜單）`);
+    render(list, `目前查不到 ${esc(label)}。`);
+    if (list.length) setStatus(`${esc(label)}（共 ${list.length} 部，依 TMDB 熱門度排序，不是平台官方榜單）`);
   } catch (e) { if (id === token) showError(e); }
 }
 
@@ -519,7 +564,13 @@ $("#homeBar").addEventListener("click", e => {
   const chip = e.target.closest("[data-plat]");
   if (chip) { homePlat = chip.dataset.plat; return loadHome(); }
   const seg = e.target.closest("[data-type]");
-  if (seg) { homeType = seg.dataset.type; loadHome(); }
+  if (seg) {
+    homeType = seg.dataset.type;
+    if (!GENRES[homeType].some(g => g[0] === homeGenre)) homeGenre = "";
+    return loadHome();
+  }
+  const g = e.target.closest("[data-genre]");
+  if (g) { homeGenre = g.dataset.genre; loadHome(); }
 });
 
 $("#grid").addEventListener("click", e => {
