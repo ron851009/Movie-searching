@@ -80,6 +80,10 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .prog{height:8px;border-radius:4px;background:#232834;overflow:hidden;margin-bottom:6px}.prog i{display:block;height:100%;background:var(--accent)}
 .crow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .crow .grow{flex:1;min-width:0;text-align:left}
+.lrow{display:flex;align-items:center;gap:14px;padding:14px 4px;border-top:1px solid var(--line);font-size:16px;cursor:pointer}
+.sheet .lrow input{width:22px;height:22px;padding:0;border-radius:4px;accent-color:var(--accent);flex:none}
+.sheet .lrow span{flex:1;min-width:0}
+.sheet .lrow+.wl-btn,.sheet .sub+.wl-btn{margin-top:16px}
 .cposter{width:56px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:#232834;flex:none}
 .chk{width:26px;height:26px;flex:none;border-radius:50%;border:2px solid #777;background:none;color:#fff;font-size:14px;padding:0}.chk.on{background:#3aa655;border-color:#3aa655}
 .person{display:flex;gap:14px;margin-bottom:10px}.person img{width:96px;aspect-ratio:2/3;object-fit:cover;border-radius:12px}
@@ -91,7 +95,8 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-bottom:2px}
 .filters::-webkit-scrollbar{display:none}
 .filters select{flex:none;min-height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:14px}
-#watchBar{padding:12px var(--side) 0;margin-top:0}
+#watchBar{padding:12px var(--side) 0;margin-top:0;align-items:center}
+#watchBar .seg{margin-top:0;flex:none}
 #homeBar.newmode #fYear{display:none}
 .movie.seen img,.movie.seen .noposter{opacity:.45}
 .movie.pick{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
@@ -161,7 +166,7 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 </div>
 
 <div id="watchBar" class="filters" hidden>
-  <select id="wStatus" aria-label="狀態"><option value="all">全部狀態</option><option value="todo">未看</option><option value="seen">已看過</option></select>
+  <div class="seg" id="wSeg"><button type="button" data-wstat="todo">待看</button><button type="button" data-wstat="seen">已看過</button></div>
   <select id="wType" aria-label="類型"><option value="all">電影＋影集</option><option value="movie">電影</option><option value="tv">影集</option></select>
   <select id="wPlat" aria-label="平台"></select>
 </div>
@@ -269,7 +274,7 @@ const GENRES = {
 const providerCache = new Map();
 const recMap = new Map();
 const FS = { home: { sort: "popularity", rate: "0", year: "", lang: "" }, new: { sort: "date", rate: "0", year: "", lang: "" } };
-const wf = { status: "all", type: "all", plat: "all", list: "all" };
+const wf = { status: "todo", type: "all", plat: "all", list: "all" };
 
 let toastTimer;
 function toast(msg) {
@@ -309,9 +314,9 @@ const slim = i => ({
   vote_average: i.vote_average, vote_count: i.vote_count
 });
 function updateCount() {
-  const n = getWatchlist().length;
+  const n = getWatchlist().filter(x => !x.watched).length;
   $("#watchCount").textContent = n ? ` ${n}` : "";
-  if (view === "watch") renderListBar();
+  if (view === "watch") { syncWatchBar(); renderListBar(); }
 }
 function toggleWatchlist(key) {
   const item = items.get(key);
@@ -868,7 +873,15 @@ function showWatchlist() {
   window.scrollTo({ top: 0 });
 }
 
-function syncWatchBar() { $("#wStatus").value = wf.status; $("#wType").value = wf.type; $("#wPlat").value = wf.plat; }
+function syncWatchBar() {
+  const all = getWatchlist(), seen = all.filter(x => x.watched).length;
+  document.querySelectorAll("#wSeg button").forEach(b => {
+    const s = b.dataset.wstat;
+    b.textContent = (s === "seen" ? "已看過 " + seen : "待看 " + (all.length - seen));
+    b.classList.toggle("active", wf.status === s);
+  });
+  $("#wType").value = wf.type; $("#wPlat").value = wf.plat;
+}
 
 function applyWatchFilter() {
   if (view !== "watch") return;
@@ -883,7 +896,7 @@ function applyWatchFilter() {
     c.hidden = !ok;
     if (ok) shown++;
   });
-  if (m.size) setStatus(`📌 晚點看：${m.size} 部` + (shown !== m.size ? `（符合篩選 ${shown} 部）` : ""));
+  if (m.size) setStatus(shown ? `${wf.status === "seen" ? "✅ 已看過" : "📌 待看"}：${shown} 部` : wf.status === "seen" ? "✅ 還沒有標記看過的影片" : "📌 沒有符合條件的待看影片");
 }
 
 function toggleSeen(key) {
@@ -900,7 +913,8 @@ function toggleSeen(key) {
   }
   card?.querySelector(".myrate")?.remove();
   if (it.watched) card?.querySelector(".seen-btn")?.insertAdjacentHTML("afterend", rateSel(it));
-  toast(it.watched ? "已標記為看過" : "已改回未看");
+  toast(it.watched ? "已移到「已看過」" : "已移回「待看」");
+  syncWatchBar(); renderListBar();
   applyWatchFilter();
 }
 
@@ -918,10 +932,10 @@ function pickRandom() {
 /* ---------- 自訂片單 ---------- */
 const getLists = () => store.get("lists", []);
 const rateSel = it => `<select class="myrate" aria-label="我的評分"><option value="">我的評分</option>${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}"${it.myRating === n ? " selected" : ""}>${n} 分</option>`).join("")}</select>`;
-function openSheet(html) { $("#sheetBody").innerHTML = html; if (!$("#sheet").open) $("#sheet").showModal(); }
+function openSheet(html) { $("#sheetBody").innerHTML = html; if (!$("#sheet").open) { $("#sheet").showModal(); document.activeElement?.blur(); } }
 
 function renderListBar() {
-  const all = getWatchlist(), chip = (id, t) => `<button class="chip sm${wf.list === id ? " active" : ""}" type="button" data-list="${id}">${t}</button>`;
+  const all = getWatchlist().filter(x => (wf.status === "seen") === !!x.watched), chip = (id, t) => `<button class="chip sm${wf.list === id ? " active" : ""}" type="button" data-list="${id}">${t}</button>`;
   if (wf.list !== "all" && !getLists().some(l => l.id === wf.list)) wf.list = "all";
   $("#listBar").innerHTML = chip("all", `全部 ${all.length}`)
     + getLists().map(l => chip(l.id, `${esc(l.icon)} ${esc(l.name)} ${all.filter(x => (x.lists || []).includes(l.id)).length}`)).join("")
@@ -959,7 +973,7 @@ function openListSheet(key) {
   const it = items.get(key), saved = getWatchlist().find(x => keyOf(x) === key), ls = getLists();
   $("#sheet").dataset.key = key;
   openSheet(`<button class="linkbtn x" data-close>完成</button><h3>加入片單</h3><p class="sub">${esc(it?.title || it?.name || "")}</p>`
-    + (ls.length ? ls.map(l => `<label class="crow"><input type="checkbox" data-listchk="${l.id}"${(saved?.lists || []).includes(l.id) ? " checked" : ""}> ${esc(l.icon)} ${esc(l.name)}</label>`).join("") : `<p class="sub">還沒有自訂片單</p>`)
+    + (ls.length ? ls.map(l => `<label class="lrow"><input type="checkbox" data-listchk="${l.id}"${(saved?.lists || []).includes(l.id) ? " checked" : ""}><span>${esc(l.icon)} ${esc(l.name)}</span></label>`).join("") : `<p class="sub">還沒有自訂片單</p>`)
     + `<button class="wl-btn" type="button" data-newlist="1">＋ 新增片單</button>`);
 }
 
@@ -1115,6 +1129,7 @@ document.addEventListener("click", e => {
   if ((el = q("#sheet [data-rec]"))) return openRec(el.dataset.rec);
   if ((el = q("[data-cpart]"))) return toggleCollSeen(el.dataset.cpart);
   if ((el = q('[data-action="lists"]'))) return openListSheet(el.closest(".movie").dataset.key);
+  if ((el = q("[data-wstat]"))) { wf.status = el.dataset.wstat; syncWatchBar(); renderListBar(); applyWatchFilter(); return window.scrollTo({ top: 0 }); }
   if ((el = q("[data-list]"))) { wf.list = el.dataset.list; renderListBar(); return applyWatchFilter(); }
   if (q("[data-newlist]")) return newList();
   if (q("[data-editlist]")) return editList();
@@ -1239,7 +1254,7 @@ $("#filters").addEventListener("change", e => {
   loadHome();
 });
 $("#watchBar").addEventListener("change", e => {
-  const k = { wStatus: "status", wType: "type", wPlat: "plat" }[e.target.id];
+  const k = { wType: "type", wPlat: "plat" }[e.target.id];
   if (!k) return;
   wf[k] = e.target.value;
   applyWatchFilter();
