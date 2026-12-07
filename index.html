@@ -26,10 +26,20 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .sclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:15px;padding:0}
 .sclear::before{content:"";position:absolute;inset:8px;border-radius:50%;background:#2e3545;z-index:-1}
 .sclear{z-index:0}
-#searchBox,#aiBox{flex:1;min-width:0;height:48px;padding:0 44px 0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
-#aiBox{padding-right:14px}
-#searchBox::placeholder,#aiBox::placeholder{color:var(--muted)}
+#searchBox,#aiBox,#tnBox{flex:1;min-width:0;height:48px;padding:0 44px 0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+#aiBox,#tnBox{padding-right:14px}
+.tn-rand{width:100%;margin-top:14px}
+#tnOut .crow:first-of-type{margin-top:4px}
+#searchBox::placeholder,#aiBox::placeholder,#tnBox::placeholder{color:var(--muted)}
 #aiBar{margin-top:12px}
+.rv{position:relative}
+.rv summary{list-style:none;display:inline-flex;align-items:center;cursor:pointer;user-select:none}
+.rv summary::-webkit-details-marker{display:none}
+.rv[open] summary{border-color:var(--accent);color:var(--accent)}
+.rv-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:5;min-width:190px;padding:6px;border-radius:12px;border:1px solid var(--line);background:#20242e;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column}
+.rv-menu a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:var(--text);text-decoration:none;font-size:15px;white-space:nowrap}
+.rv-menu a:active{background:#2e3545}
+.newbadge{position:absolute;left:4px;right:4px;bottom:4px;padding:3px 6px;border-radius:7px;background:var(--accent);color:#1a1405;font-size:11px;font-weight:800;line-height:1.3;text-align:center}
 .why{margin:8px 0 0;font-size:13px;color:var(--accent);line-height:1.5}
 .go{height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--accent);color:#1a1405;font-weight:700}
 
@@ -105,8 +115,11 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-bottom:2px}
 .filters::-webkit-scrollbar{display:none}
 .filters select{flex:none;min-height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:14px}
-#watchBar{padding:12px var(--side) 0;margin-top:0;align-items:center}
-#watchBar .seg{margin-top:0;flex:none}
+/* 晚點看篩選：左邊「待看／已看過」，右邊兩個選單上下排，高度對齊 */
+#watchBar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:12px var(--side) 0;margin-top:0;overflow:visible;align-items:stretch}
+#watchBar .seg{grid-row:1 / span 2;display:flex;margin-top:0}
+#watchBar .seg button{height:100%}
+#watchBar select{width:100%;margin:0}
 #homeBar.newmode #fYear{display:none}
 .movie.seen img,.movie.seen .noposter{opacity:.45}
 .movie.pick{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
@@ -368,7 +381,11 @@ function toggleWatchlist(key) {
   const list = getWatchlist();
   const idx = list.findIndex(x => keyOf(x) === key);
   const name = item.title || item.name;
-  if (idx === -1) { list.push(slim(item)); toast(`已加入晚點看：${name}`); }
+  if (idx === -1) {
+    const it = slim(item), pv = document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.dataset.provs;
+    if (pv !== undefined) it.avail = availKeys(pv ? pv.split("|") : []);
+    list.push(it); toast(`已加入晚點看：${name}`);
+  }
   else { list.splice(idx, 1); toast(`已移除：${name}`); }
   store.set("watchlist", list);
   updateCount();
@@ -385,6 +402,69 @@ function toggleWatchlist(key) {
   }
 }
 
+/* ---------- 上架提醒：晚點看裡的片，新出現在四大平台時標上「🎉 新上架」 ---------- */
+const availKeys = names => PLATFORMS.filter(p => names.some(n => p.match.test(n))).map(p => p.key);
+const platName = k => PLATFORMS.find(p => p.key === k)?.name || k;
+let newFound = new Set(), newToastTimer;
+function trackAvail(key, names) {
+  const list = getWatchlist(), it = list.find(x => keyOf(x) === key);
+  if (!it || it.watched) return null;
+  const now = availKeys(names), today = new Date().toISOString().slice(0, 10);
+  let changed = false;
+  if (!Array.isArray(it.avail)) { it.avail = now; changed = true; }   // 第一次記錄：當作基準，不提醒
+  else {
+    const added = now.filter(k => !it.avail.includes(k));
+    if (added.length) { it.newOn = [...new Set([...(it.newOn || []), ...added])]; it.newAt = today; changed = true; newFound.add(key); }
+    if (now.join() !== it.avail.join()) { it.avail = now; changed = true; }
+  }
+  /* 提醒保留 14 天；已經不在那個平台的就拿掉 */
+  if (it.newOn) {
+    const keep = it.newOn.filter(k => now.includes(k));
+    if (!keep.length || Date.now() - Date.parse(it.newAt) > 14 * 864e5) { delete it.newOn; delete it.newAt; changed = true; }
+    else if (keep.length !== it.newOn.length) { it.newOn = keep; changed = true; }
+  }
+  if (changed) store.set("watchlist", list);
+  if (newFound.size && view === "watch") {
+    clearTimeout(newToastTimer);
+    newToastTimer = setTimeout(() => { toast(`🎉 晚點看有 ${newFound.size} 部片新上架了`); newFound.clear(); }, 1500);
+  }
+  return it.newOn || null;
+}
+function newBadgeHTML(on) {
+  return on?.length ? `<span class="newbadge">🎉 ${esc(on.map(platName).join("、"))} 新上架</span>` : "";
+}
+function showNewBadge(card, on) {
+  card.querySelector(".newbadge")?.remove();
+  if (on?.length) card.querySelector(".pw")?.insertAdjacentHTML("beforeend", newBadgeHTML(on));
+}
+/* 打開看過卡片後就不再提醒 */
+function clearNew(key) {
+  const list = getWatchlist(), it = list.find(x => keyOf(x) === key);
+  if (!it?.newOn) return;
+  delete it.newOn; delete it.newAt;
+  store.set("watchlist", list);
+}
+
+/* ---------- 看影評：下拉選單，點一下就跳到搜尋結果 ---------- */
+function reviewMenu(title, type) {
+  const word = type === "tv" ? "劇評" : "影評";
+  const storm = `https://www.google.com/search?q=${encodeURIComponent(`site:storm.mg ${title} ${word} OR 好看嗎 OR 評價`)}`;
+  const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${title} ${word}`)}`;
+  return `<details class="rv"><summary class="wl-btn">📝 看${word} ▾</summary><div class="rv-menu">
+    <a href="${storm}" target="_blank" rel="noopener">📰 風傳媒・風生活</a>
+    <a href="${yt}" target="_blank" rel="noopener">▶️ YouTube ${word}</a></div></details>`;
+}
+/* 一次只開一個選單；點選單以外的地方、或點了連結之後就收起來 */
+document.addEventListener("toggle", e => {
+  if (e.target.matches?.("details.rv") && e.target.open)
+    document.querySelectorAll("details.rv[open]").forEach(d => { if (d !== e.target) d.open = false; });
+}, true);
+document.addEventListener("click", e => {
+  const inMenu = e.target.closest("details.rv");
+  if (e.target.closest(".rv-menu a")) return setTimeout(() => { if (inMenu) inMenu.open = false; }, 300);
+  document.querySelectorAll("details.rv[open]").forEach(d => { if (d !== inMenu) d.open = false; });
+});
+
 /* ---------- 卡片 ---------- */
 function cardHTML(item) {
   const title = item.title || item.name || "未知名稱";
@@ -398,7 +478,7 @@ function cardHTML(item) {
   const rank = item._rank ? `<span class="rank">${item._rank}</span>` : "";
   return `
     <article class="movie${item.watched ? " seen" : ""}" data-key="${esc(keyOf(item))}">
-      <div class="pw">${poster}${rank}</div>
+      <div class="pw">${poster}${rank}${view === "watch" && !item.watched ? newBadgeHTML(item.newOn) : ""}</div>
       <div class="info">
         <h2>${esc(title)}</h2>
         ${orig && orig !== title ? `<p class="orig">${esc(orig)}</p>` : ""}
@@ -414,6 +494,7 @@ function cardHTML(item) {
           ${view === "watch" ? `<button class="wl-btn seen-btn${item.watched ? " saved" : ""}" type="button" data-action="seen">${item.watched ? "✓ 已看過" : "☐ 標記已看"}</button>` : ""}
           ${view === "watch" && item.watched ? rateSel(item) : ""}
           <a class="wl-btn trailer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title + " 預告片")}" rel="noopener">▶ 預告片</a>
+          ${reviewMenu(title, item.media_type)}
         </div>
       </div>
     </article>`;
@@ -422,6 +503,7 @@ function cardHTML(item) {
 /* ---------- 晚點看：點海報翻出完整卡片 ---------- */
 function openFlip(card) {
   if ($("#flipWrap")) return;
+  if (card.querySelector(".newbadge")) { clearNew(card.dataset.key); setTimeout(() => card.querySelector(".newbadge")?.remove(), 2500); }
   const ph = card.cloneNode(true);
   ph.removeAttribute("data-key");
   ph.classList.add("ph");
@@ -834,6 +916,21 @@ async function resolveAI(p) {
   return null;
 }
 
+/* 呼叫後端 AI；最多等 50 秒。失敗時回傳可以直接顯示的錯誤訊息（HTML） */
+async function aiFetch(body) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 50000);
+  try {
+    const res = await fetch(API_BASE + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { data };
+    const msg = { RATE_LIMIT: "今天的 AI 次數用完了，明天再來試試。", NO_GEMINI: "AI 還沒設定好，請通知網站管理員。", FORBIDDEN: "後端拒絕了這個網址的連線，請通知網站管理員。", AI_TIMEOUT: "AI 回應太慢，請再試一次。" }[data.error]
+      || "AI 暫時沒有回應，稍後再試一次。";
+    return { data, err: esc(msg) + (data.detail && data.error !== "AI_TIMEOUT" ? `<br><small>原因：${esc(data.detail)}</small>` : "") };
+  } catch (e) {
+    return { err: e.name === "AbortError" ? "AI 回應太慢，請再試一次。" : "連不到後端，請檢查網路後再試一次。" };
+  } finally { clearTimeout(timer); }
+}
+
 async function runAI(q) {
   q = (q || "").trim();
   if (!q) { toast("先描述一下想看什麼樣的片"); return; }
@@ -846,22 +943,9 @@ async function runAI(q) {
   $("#aiBox").blur();
   setStatus(`✨ AI 正在理解「${esc(q)}」並挑片...`);
   try {
-    /* 最多等 50 秒，避免畫面一直停在「正在理解」 */
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 50000);
-    let res, data;
-    try {
-      res = await fetch(API_BASE + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }), signal: ctl.signal });
-      data = await res.json().catch(() => ({}));
-    } catch (e) {
-      if (id === token) setStatus(e.name === "AbortError" ? "AI 回應太慢，請再按一次「找片」。" : "連不到後端，請檢查網路後再試一次。", true);
-      return;
-    } finally { clearTimeout(timer); }
+    const { data, err } = await aiFetch({ q });
     if (id !== token) return;
-    if (!res.ok) {
-      const msg = { RATE_LIMIT: "今天的 AI 找片次數用完了，明天再來試試。", NO_GEMINI: "AI 找片還沒設定好，請通知網站管理員。", FORBIDDEN: "後端拒絕了這個網址的連線，請通知網站管理員。", AI_TIMEOUT: "AI 回應太慢，請再按一次「找片」。" }[data.error]
-        || "AI 暫時沒有回應，稍後再試一次。";
-      return setStatus(esc(msg) + (data.detail && data.error !== "AI_TIMEOUT" ? `<br><small>原因：${esc(data.detail)}</small>` : ""), true);
-    }
+    if (err) return setStatus(err, true);
     const seen = new Set(), list = [];
     const found = await Promise.all((data.items || []).map(resolveAI));
     if (id !== token) return;
@@ -1114,7 +1198,11 @@ async function loadProviders(box, item, initialLinks, titleLinks) {
       : [...(tw?.flatrate || []), ...(tw?.free || []), ...(tw?.ads || [])];
     const uniq = [...new Map(all.map(p => [p.provider_id, p])).values()];
     const card = box.closest(".movie");
-    if (card && !item._plat) { card.dataset.provs = uniq.map(p => p.provider_name).join("|"); applyWatchFilter(); }
+    if (card && !item._plat) {
+      card.dataset.provs = uniq.map(p => p.provider_name).join("|");
+      showNewBadge(card, trackAvail(keyOf(item), uniq.map(p => p.provider_name)));
+      applyWatchFilter();
+    }
     if (!uniq.length) { box.innerHTML = `<span class="provider muted">台灣目前沒有查到訂閱／免費平台</span>`; return; }
 
     const ready = await initialLinks;
@@ -1250,7 +1338,66 @@ function toggleSeen(key) {
   applyWatchFilter();
 }
 
-/* 今晚看什麼：從目前畫面的清單隨機挑一部（晚點看會略過已看過的） */
+/* ---------- 今晚看什麼：描述心情讓 AI 從目前畫面挑 3 部，或直接隨機抽 ---------- */
+const TN_EXAMPLES = ["輕鬆一點、不用動腦", "兩小時內看得完", "刺激緊張的", "想被感動一下", "適合兩個人一起看"];
+function tonightCands() {
+  closeFlip(true);
+  return [...document.querySelectorAll("#grid > .movie")]
+    .filter(c => !c.hidden && !c.classList.contains("seen") && !c.classList.contains("ph") && items.has(c.dataset.key))
+    .map(c => items.get(c.dataset.key));
+}
+function openTonight() {
+  const c = tonightCands();
+  if (!c.length) { toast("目前畫面沒有可以挑的片，先換個榜單，或到「晚點看」挑"); return; }
+  const where = view === "watch" ? "你的晚點看" : "目前畫面";
+  openSheet(`<button class="linkbtn x" type="button" data-close>關閉</button><h3>🎲 今晚看什麼</h3>
+    <p class="sub">從${where}的 ${c.length} 部裡挑。說說今晚的心情，AI 幫你挑最適合的 3 部；也可以直接隨機抽。</p>
+    <form id="tnForm" class="search-area"><div class="sbox"><input id="tnBox" type="search" enterkeyhint="go" placeholder="例如：輕鬆一點、兩小時內" autocomplete="off"></div><button class="go" type="submit">AI 挑</button></form>
+    <div class="chips genres">${TN_EXAMPLES.map(q => `<button class="chip sm" type="button" data-tnq="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    <button class="wl-btn tn-rand" type="button" data-tnrand="1">🎲 直接隨機抽一部</button>
+    <div id="tnOut"></div>`);
+}
+async function runTonight(q) {
+  q = (q || "").trim();
+  if (!q) { toast("先說說今晚想看什麼樣的"); return; }
+  if (!API_BASE) return toast("網站還沒連上後端");
+  const c = tonightCands().slice(0, 100);
+  const out = $("#tnOut");
+  if (!out || !c.length) return;
+  $("#tnBox").value = q; $("#tnBox").blur();
+  out.innerHTML = `<p class="sub">✨ AI 正在從 ${c.length} 部裡挑...</p>`;
+  const pick = c.map(i => ({ k: keyOf(i), t: i.title || i.name || "", o: i.original_title || i.original_name || "", y: (i.release_date || i.first_air_date || "").slice(0, 4), ty: i.media_type === "tv" ? "影集" : "電影" }));
+  const { data, err } = await aiFetch({ q, pick });
+  if (!out.isConnected) return;
+  if (err) { out.innerHTML = `<p class="sub" style="color:var(--danger)">${err}</p>`; return; }
+  const picks = (data.picks || []).filter(p => items.has(p.key));
+  if (!picks.length) { out.innerHTML = `<p class="sub">AI 這次沒挑出來，換個說法試試。</p>`; return; }
+  out.innerHTML = `<p class="psec">✨ AI 推薦${data.remaining != null ? `<small class="sub">（今天還能問 ${data.remaining} 次）</small>` : ""}</p>` + picks.map(p => {
+    const it = items.get(p.key);
+    return `<div class="crow">${it.poster_path ? `<img class="cposter" src="${IMG}${esc(it.poster_path)}" alt="">` : ""}
+      <div class="grow"><b>${esc(it.title || it.name)}</b><div class="why" style="margin-top:2px">${esc(p.reason || "")}</div></div>
+      <button class="cwl" type="button" data-tnpick="${esc(p.key)}">看這部</button></div>`;
+  }).join("");
+}
+/* 關掉選單後，把選中的片標出來；海報牆會直接翻開卡片 */
+function showPick(key) {
+  $("#sheet").close();
+  setTimeout(() => {
+    const card = document.querySelector(`#grid > .movie[data-key="${CSS.escape(key)}"]`);
+    if (!card) return;
+    document.querySelectorAll("#grid .movie.pick").forEach(x => x.classList.remove("pick"));
+    card.classList.add("pick");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    if ($("#grid").classList.contains("compact")) setTimeout(() => openFlip(card), 450);
+  }, 250);
+}
+document.addEventListener("submit", e => {
+  if (e.target.id !== "tnForm") return;
+  e.preventDefault();
+  runTonight($("#tnBox").value);
+});
+
+/* 隨機挑一部（晚點看會略過已看過的） */
 function pickRandom() {
   document.querySelectorAll("#grid .movie.pick").forEach(c => c.classList.remove("pick"));
   closeFlip(true);
@@ -1260,6 +1407,7 @@ function pickRandom() {
   el.classList.add("pick");
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   toast(`🎲 今晚看：${el.querySelector("h2").textContent}`);
+  if ($("#grid").classList.contains("compact")) setTimeout(() => openFlip(el), 450);
 }
 
 /* ---------- 自訂片單 ---------- */
@@ -1482,6 +1630,9 @@ document.addEventListener("click", e => {
   if ((el = q("#sheet [data-cwl]"))) return toggleCollWL(el);
   if ((el = q("#sheet [data-rec]"))) return openRec(el.dataset.rec);
   if ((el = q("[data-cpart]"))) return toggleCollSeen(el.dataset.cpart);
+  if ((el = q("#sheet [data-tnq]"))) return runTonight(el.dataset.tnq);
+  if (q("#sheet [data-tnrand]")) { $("#sheet").close(); return setTimeout(pickRandom, 250); }
+  if ((el = q("#sheet [data-tnpick]"))) return showPick(el.dataset.tnpick);
   if ((el = q('[data-action="lists"]'))) return openListSheet(el.closest(".movie").dataset.key);
   if ((el = q("[data-wstat]"))) { wf.status = el.dataset.wstat; syncWatchBar(); renderListBar(); applyWatchFilter(); return window.scrollTo({ top: 0 }); }
   if ((el = q("[data-list]"))) { wf.list = el.dataset.list; renderListBar(); return applyWatchFilter(); }
@@ -1573,7 +1724,7 @@ $("#grid").addEventListener("click", e => {
 });
 
 $("#wPlat").innerHTML = `<option value="all">所有平台</option>` + PLATFORMS.map(p => `<option value="${p.key}">${esc(p.name)}</option>`).join("");
-$("#randBtn").addEventListener("click", pickRandom);
+$("#randBtn").addEventListener("click", openTonight);
 $("#navNew").addEventListener("click", () => {
   if (view === "new") window.scrollTo({ top: 0, behavior: "smooth" });
   else showHome("new");
