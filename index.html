@@ -26,8 +26,11 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .sclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:15px;padding:0}
 .sclear::before{content:"";position:absolute;inset:8px;border-radius:50%;background:#2e3545;z-index:-1}
 .sclear{z-index:0}
-#searchBox{flex:1;min-width:0;height:48px;padding:0 44px 0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
-#searchBox::placeholder{color:var(--muted)}
+#searchBox,#aiBox{flex:1;min-width:0;height:48px;padding:0 44px 0 14px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+#aiBox{padding-right:14px}
+#searchBox::placeholder,#aiBox::placeholder{color:var(--muted)}
+#aiBar{margin-top:12px}
+.why{margin:8px 0 0;font-size:13px;color:var(--accent);line-height:1.5}
 .go{height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--accent);color:#1a1405;font-weight:700}
 
 #homeBar{padding:12px var(--side) 0}
@@ -115,9 +118,9 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 .movie .rec img{width:84px;aspect-ratio:2/3;object-fit:cover;border-radius:8px;display:block;background:#232834}
 .rec span{margin-top:4px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 
-nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);height:calc(var(--nav-h) + var(--safe-b));padding-bottom:var(--safe-b);background:var(--surface);border-top:1px solid var(--line)}
-nav button{background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--muted)}
-nav .ico{font-size:20px;line-height:1}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);height:calc(var(--nav-h) + var(--safe-b));padding-bottom:var(--safe-b);background:var(--bg);border-top:1px solid var(--line)}
+nav button{background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;letter-spacing:.04em;color:var(--muted)}
+nav .ico{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 nav button.active{color:var(--accent)}
 
 dialog{background:var(--surface);color:var(--text);border:1px solid var(--line);margin:auto auto 0;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:22px 18px calc(22px + var(--safe-b))}
@@ -199,6 +202,13 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
     <button type="button" data-type="tv">影集</button>
   </div>
   <div class="chips genres" id="genreChips"></div>
+  <div id="aiBar" hidden>
+    <form class="search-area" id="aiForm">
+      <div class="sbox"><input id="aiBox" type="search" enterkeyhint="search" placeholder="用一句話描述想看的片..." autocomplete="off"></div>
+      <button class="go" type="submit">找片</button>
+    </form>
+    <div class="chips genres" id="aiEx"></div>
+  </div>
   <div class="filters" id="filters">
     <select id="fSort" aria-label="排序"><option value="popularity">熱門</option><option value="rating">評分最高</option><option value="date">最新上映</option></select>
     <select id="fRate" aria-label="評分下限"><option value="0">評分不限</option><option value="6">6 分以上</option><option value="7">7 分以上</option><option value="8">8 分以上</option></select>
@@ -219,25 +229,12 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 <main id="grid"></main>
 
 <nav>
-  <button type="button" id="navHome" class="active"><span class="ico">🏠</span>首頁</button>
-  <button type="button" id="navNew"><span class="ico">🆕</span>新片</button>
-  <button type="button" id="navSearch"><span class="ico">🔍</span>搜尋</button>
-  <button type="button" id="navWatch"><span class="ico">📌</span>晚點看</button>
-  <button type="button" id="navKey"><span class="ico">🔑</span>API Key</button>
+  <button type="button" id="navHome" class="active"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.2 12 3.8l8 6.4V19.5a1.5 1.5 0 0 1-1.5 1.5H15v-6.2H9V21H5.5A1.5 1.5 0 0 1 4 19.5z"/></svg>首頁</button>
+  <button type="button" id="navExplore"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1z"/></svg>探索</button>
+  <button type="button" id="navSearch"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/></svg>搜尋</button>
+  <button type="button" id="navNew"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h16v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="m4 9.5-.6-2.4a1 1 0 0 1 .7-1.2L17.6 2.6a1 1 0 0 1 1.2.7l.6 2.4L4 9.5z"/><path d="m8.7 4.6 2.2 3.1M13.5 3.4l2.2 3.1"/></svg>新片</button>
+  <button type="button" id="navWatch"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.3-6.5 4.3v-16a1 1 0 0 1 1-1z"/></svg>晚點看</button>
 </nav>
-
-<dialog id="keyDialog">
-  <form method="dialog">
-    <h2>輸入 TMDB API Key</h2>
-    <p>到 themoviedb.org 的帳號設定 → API 申請。Key 只會存在這支手機的瀏覽器裡，不會寫進程式碼。</p>
-    <input id="keyInput" type="password" placeholder="貼上 API Key（v3）或讀取權杖（v4）" autocomplete="off">
-    <button class="share" type="button" id="shareBtn">🔗 複製分享連結（含我的 Key）</button>
-    <div class="row">
-      <button type="button" id="keyCancel">取消</button>
-      <button class="primary" value="ok">儲存</button>
-    </div>
-  </form>
-</dialog>
 
 <dialog id="prefDialog">
   <form method="dialog">
@@ -299,33 +296,22 @@ const PLATFORMS = [
   }
 ];
 
-let apiKey = store.get("tmdbKey", "");
+/* 後端（Cloudflare Worker）的網址：TMDB 和 Gemini 的金鑰都只放在後端，網頁裡沒有任何金鑰。
+   架好 Worker 之後，把它的網址貼在下面的引號裡（結尾不要加 /），例如 "https://movie-api.你的帳號.workers.dev" */
+const API_BASE = "https://movie-api.ron851009-b78.workers.dev";
+/* 舊版存在手機裡的 Key 用不到了，清掉 */
+try { localStorage.removeItem("tmdbKey"); } catch {}
 
-/* 想把 Key 直接寫死在程式裡：貼在下面的引號中。
-   注意：公開的 GitHub repo 任何人都看得到這串文字，建議改用「分享連結」。 */
-const DEFAULT_KEY = "";
-
-/* 分享連結：網址後面加 ?key=你的Key，打開後會自動存起來，並把 Key 從網址列移除 */
-(() => {
-  const p = new URLSearchParams(location.search);
-  const k = (p.get("key") || "").trim();
-  if (k) {
-    apiKey = k;
-    store.set("tmdbKey", k);
-    p.delete("key");
-    const rest = p.toString();
-    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
-  }
-})();
-if (!apiKey && DEFAULT_KEY) apiKey = DEFAULT_KEY;
-
-let view = "home";            // home / search / watch
+let view = "home";            // home / explore / search / new / watch
 let token = 0;                // 每次切換畫面就加一，避免舊的請求蓋掉新畫面
 let items = new Map();
 let lastList = [];
 let platforms = PLATFORMS.map(p => ({ ...p }));
 let platPromise = null;
+/* homePlat＝目前這一頁選中的欄位：首頁是 rec／filter／ai，探索是平台代號，新片是 all 或平台代號 */
 let homePlat = "rec", homeType = "movie", homeGenre = "";
+const platOf = { home: "rec", explore: "", new: "all" };
+const HOME_TABS = [["rec", "為你推薦"], ["filter", "條件篩選"], ["ai", "✨ AI 找片"]];
 /* TMDB 的類型編號。影集在 TMDB 沒有「恐怖」「驚悚」分類，最接近的是「懸疑」「犯罪」 */
 const GENRES = {
   movie: [["", "全部"], ["28", "動作"], ["18", "劇情"], ["35", "喜劇"], ["27", "恐怖"], ["53", "驚悚"], ["878", "科幻"], ["16", "動畫"], ["10749", "愛情"], ["80", "犯罪"], ["9648", "懸疑"], ["12", "冒險"], ["14", "奇幻"]],
@@ -333,7 +319,8 @@ const GENRES = {
 };
 const providerCache = new Map();
 const recMap = new Map();
-const FS = { home: { sort: "popularity", rate: "0", year: "", lang: "" }, new: { sort: "date", rate: "0", year: "", lang: "" } };
+const FS = { home: { sort: "popularity", rate: "0", year: "", lang: "" }, explore: { sort: "popularity", rate: "0", year: "", lang: "" }, new: { sort: "date", rate: "0", year: "", lang: "" } };
+const isBarView = v => v === "home" || v === "explore" || v === "new";
 const wf = { status: "todo", type: "all", plat: "all", list: "all" };
 
 let toastTimer;
@@ -352,14 +339,13 @@ function setStatus(html, isError = false) {
 const keyOf = i => `${i.media_type}:${i.id}`;
 
 async function tmdb(path, params = {}) {
-  if (!apiKey) throw new Error("NO_KEY");
-  const url = new URL("https://api.themoviedb.org/3" + path);
-  const opts = {};
-  if (apiKey.length > 40) opts.headers = { Authorization: "Bearer " + apiKey };
-  else url.searchParams.set("api_key", apiKey);
+  if (!API_BASE) throw new Error("NO_SERVER");
+  const url = new URL(API_BASE + "/tmdb" + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const res = await fetch(url, opts);
+  const res = await fetch(url);
+  if (res.status === 503) throw new Error("NO_KEY");
   if (res.status === 401) throw new Error("BAD_KEY");
+  if (res.status === 403) throw new Error("FORBIDDEN");
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
 }
@@ -418,6 +404,7 @@ function cardHTML(item) {
         ${orig && orig !== title ? `<p class="orig">${esc(orig)}</p>` : ""}
         <p class="meta">${esc(year)}　${type}${item.media_type === "tv" ? `<span class="seasons"></span>` : ""}</p>
         <p class="rate">${item.vote_average != null ? rateHTML(item.vote_average, item.vote_count) : "TMDB 評分查詢中..."}</p>
+        ${item._why ? `<p class="why">✨ ${esc(item._why)}</p>` : ""}
         <p class="overview">${esc(item.overview || "暫無劇情簡介")}</p>
         <div class="providers"><span class="provider muted">查詢台灣平台中...</span></div>
         <div class="acts">
@@ -577,22 +564,24 @@ function openRec(key) {
 }
 
 function setTabs() {
-  ["Home", "New", "Search", "Watch"].forEach(v => $("#nav" + v).classList.toggle("active", view === v.toLowerCase()));
-  $("#homeBar").hidden = view !== "home" && view !== "new";
+  ["Home", "Explore", "Search", "New", "Watch"].forEach(v => $("#nav" + v).classList.toggle("active", view === v.toLowerCase()));
+  $("#homeBar").hidden = !isBarView(view);
   $("#homeBar").classList.toggle("newmode", view === "new");
   $("#watchBar").hidden = view !== "watch";
   $("#listBar").hidden = view !== "watch";
-  $("#grid").classList.toggle("compact", view === "watch");
+  /* 首頁與晚點看用海報牆；探索、新片、搜尋維持完整卡片 */
+  $("#grid").classList.toggle("compact", view === "watch" || view === "home");
   renderHist();
 }
 
 function showError(e) {
   $("#grid").innerHTML = "";
-  if (e.message === "NO_KEY") {
-    setStatus("還沒設定 API Key。點下方「API Key」貼上你的 Key。", true);
-    openKeyDialog();
-  } else if (e.message === "BAD_KEY") {
-    setStatus("API Key 不正確。請點下方「API Key」重新設定。", true);
+  if (e.message === "NO_SERVER") {
+    setStatus("網站還沒連上後端：請管理員在 index.html 最上面的 API_BASE 填入 Worker 網址。", true);
+  } else if (e.message === "NO_KEY" || e.message === "BAD_KEY") {
+    setStatus("影片資料暫時無法取得（後端的 TMDB 金鑰還沒設定或已失效），請通知網站管理員。", true);
+  } else if (e.message === "FORBIDDEN") {
+    setStatus("後端拒絕了這個網址的連線：請管理員確認 Worker 的 ALLOWED_ORIGINS 設定。", true);
   } else {
     console.error(e);
     setStatus("載入失敗。請檢查網路連線，稍後再試。", true);
@@ -613,15 +602,21 @@ function ensurePlatforms() {
 }
 
 function renderHomeBar() {
-  const isNew = view === "new", f = FS[isNew ? "new" : "home"];
-  const rec = !isNew && homePlat === "rec";
-  const chips = platforms.map(p => [p.key, p.name, p.logo]);
-  if (isNew) chips.unshift(["all", "全部平台"]);
-  else chips.unshift(["rec", "為你推薦"]);
+  const f = FS[view] || FS.home;
+  const rec = view === "home" && homePlat === "rec", ai = view === "home" && homePlat === "ai";
+  const chips = view === "home" ? HOME_TABS : platforms.map(p => [p.key, p.name, p.logo]);
+  if (view === "new") chips.unshift(["all", "全部平台"]);
   $("#platChips").innerHTML = chips.map(([k, n, lg]) =>
-    `<button class="chip${k === "rec" ? " rec-chip" : ""}${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${logoImg(lg)}${esc(n)}</button>`).join("");
-  $("#typeSeg").hidden = rec;
-  $("#filters").hidden = rec;
+    `<button class="chip${k === homePlat ? " active" : ""}" type="button" data-plat="${k}">${logoImg(lg)}${esc(n)}</button>`).join("");
+  $("#typeSeg").hidden = rec || ai;
+  $("#filters").hidden = rec || ai;
+  $("#genreChips").hidden = ai;
+  $("#aiBar").hidden = !ai;
+  if (ai) {
+    $("#aiBox").value = aiQuery;
+    $("#aiEx").innerHTML = AI_EXAMPLES.map(q => `<button class="chip sm" type="button" data-aiq="${esc(q)}">${esc(q)}</button>`).join("");
+    return;
+  }
   if (rec) {
     $("#genreChips").innerHTML = `<button class="chip sm" type="button" data-editpref="1">✎ 調整我的偏好</button>`;
     return;
@@ -632,23 +627,25 @@ function renderHomeBar() {
   $("#fSort").value = f.sort; $("#fRate").value = f.rate; $("#fYear").value = f.year; $("#fLang").value = f.lang;
 }
 
-async function showHome(mode = "home") {
+async function showHome(mode = "home", plat) {
+  if (isBarView(view)) platOf[view] = homePlat;
+  homePlat = plat ?? platOf[mode];
   navPush({ t: "home", mode, plat: homePlat, type: homeType, genre: homeGenre });
   view = mode;
   const id = ++token;
   setTabs();
   renderHomeBar();
   $("#grid").innerHTML = "";
-  if (!apiKey) { setStatus("第一次使用：點下方「API Key」貼上你的 TMDB Key，就能看到各平台的熱門榜。"); return; }
+  if (!API_BASE) return showError(new Error("NO_SERVER"));
   setStatus("載入中...");
   try { await ensurePlatforms(); }
-  catch (e) { if (e.message === "NO_KEY" || e.message === "BAD_KEY") { if (id === token) showError(e); return; } }
+  catch (e) { if (["NO_KEY", "BAD_KEY", "FORBIDDEN"].includes(e.message)) { if (id === token) showError(e); return; } }
   if (id !== token) return;
   loadHome();
 }
 
 function homeParams(isNew) {
-  const f = FS[isNew ? "new" : "home"], dk = homeType === "tv" ? "first_air_date" : "primary_release_date";
+  const f = FS[view] || FS.home, dk = homeType === "tv" ? "first_air_date" : "primary_release_date";
   const now = new Date(), iso = d => d.toISOString().slice(0, 10), today = iso(now);
   const p = { language: "zh-TW", watch_region: "TW", with_watch_monetization_types: "flatrate|free|ads" };
   p.sort_by = f.sort === "rating" ? "vote_average.desc" : f.sort === "date" ? dk + ".desc" : "popularity.desc";
@@ -667,12 +664,19 @@ function homeParams(isNew) {
 }
 
 async function loadHome() {
-  const id = ++token, isNew = view === "new", f = FS[isNew ? "new" : "home"];
-  if (!(isNew && homePlat === "all") && !(!isNew && homePlat === "rec") && !platforms.some(p => p.key === homePlat)) homePlat = isNew ? "all" : "rec";
+  if (!isBarView(view)) return;
+  const id = ++token, isNew = view === "new", f = FS[view];
+  const isPlat = platforms.some(p => p.key === homePlat);
+  if (view === "home" && !HOME_TABS.some(t => t[0] === homePlat)) homePlat = "rec";
+  if (view === "explore" && !isPlat) homePlat = platforms[0].key;
+  if (view === "new" && homePlat !== "all" && !isPlat) homePlat = "all";
+  platOf[view] = homePlat;
   if (homePlat === "rec") return loadRec(id);
-  const all = homePlat === "all";
+  if (homePlat === "ai") return loadAI(id);
+  /* 條件篩選：四個平台一起找；新片的「全部平台」維持不限平台 */
+  const four = homePlat === "filter", all = four || homePlat === "all";
   navSave({ t: "home", mode: view, plat: homePlat, type: homeType, genre: homeGenre, fs: { ...f } });
-  const p = all ? { name: "所有平台" } : platforms.find(x => x.key === homePlat);
+  const p = four ? { name: "四大平台" } : all ? { name: "所有平台" } : platforms.find(x => x.key === homePlat);
   const typeName = homeType === "tv" ? "影集" : "電影";
   const gName = homeGenre ? GENRES[homeType].find(g => g[0] === homeGenre)?.[1] || "" : "";
   const sortName = { popularity: "熱門", rating: "高分", date: "最新上映" }[f.sort];
@@ -682,13 +686,15 @@ async function loadHome() {
   setStatus(`正在載入 ${esc(label)}...`);
   try {
     const params = homeParams(isNew);
-    if (!all) params.with_watch_providers = p.id;
-    const pages = await Promise.all([1, 2].map(page => tmdb(`/discover/${homeType}`, { ...params, page })));
+    if (four) params.with_watch_providers = platforms.map(x => x.id).join("|");
+    else if (!all) params.with_watch_providers = p.id;
+    const pageNos = four ? [1, 2, 3] : [1, 2];
+    const pages = await Promise.all(pageNos.map(page => tmdb(`/discover/${homeType}`, { ...params, page })));
     if (id !== token) return;
-    const seen = new Set(), ranked = !isNew && f.sort === "popularity";
+    const seen = new Set(), ranked = view === "explore" && f.sort === "popularity";
     const list = pages.flatMap(d => d.results)
       .filter(i => i.poster_path && !seen.has(i.id) && seen.add(i.id))
-      .slice(0, 30)
+      .slice(0, four ? 51 : 30)
       .map((i, n) => ({ ...i, media_type: homeType, _rank: ranked ? n + 1 : 0, _plat: all ? "" : p.key }));
     render(list, `目前查不到 ${esc(label)}，試試放寬篩選條件。`);
     if (list.length) setStatus(`${esc(label)}（共 ${list.length} 部${ranked ? "，依 TMDB 熱門度排序，不是平台官方榜單" : "，資料來自 TMDB"}）`);
@@ -734,7 +740,6 @@ function openPrefDialog() {
 function savePrefs(pf) {
   store.set("prefs", pf);
   if ($("#prefDialog").open) $("#prefDialog").close();
-  if (!apiKey) return openKeyDialog();
   if (view === "home" && homePlat === "rec") loadHome();
 }
 
@@ -797,6 +802,73 @@ async function loadRec(id) {
     if (list.length) setStatus(`為你推薦 ${list.length} 部（${esc(prefSummary(pf))}・所有平台）`);
   } catch (e) { if (id === token) showError(e); }
 }
+
+/* ---------- ✨ AI 找片：用一句話描述，後端請 Gemini 推薦片名，再到 TMDB 找出對應的影片 ---------- */
+const AI_EXAMPLES = ["輕鬆好笑、適合下班看的影集", "燒腦的韓國犯罪片", "像《星際效應》的科幻電影", "適合全家一起看的動畫"];
+let aiQuery = "", aiList = null, aiNote = "";
+
+function loadAI(id) {
+  navSave({ t: "home", mode: "home", plat: "ai", type: homeType, genre: homeGenre });
+  renderHomeBar();
+  if (aiList && aiQuery) {
+    render(aiList, "");
+    setStatus(aiNote);
+  } else {
+    $("#grid").innerHTML = "";
+    setStatus("用一句話描述你想看的片，AI 會從電影和影集裡幫你挑，再顯示在台灣哪些平台看得到。");
+  }
+}
+
+async function resolveAI(p) {
+  const type = p.type === "tv" ? "tv" : "movie";
+  const tries = [];
+  for (const q of [p.original_title, p.title].filter(Boolean)) {
+    if (p.year) tries.push({ query: q, [type === "tv" ? "first_air_date_year" : "year"]: p.year });
+    tries.push({ query: q });
+  }
+  for (const t of tries) {
+    const d = await tmdb(`/search/${type}`, { ...t, language: "zh-TW" }).catch(e => { if (["NO_KEY", "BAD_KEY", "FORBIDDEN"].includes(e.message)) throw e; return null; });
+    const hit = d?.results?.find(r => r.poster_path);
+    if (hit) return { ...hit, media_type: type, _why: p.reason || "" };
+  }
+  return null;
+}
+
+async function runAI(q) {
+  q = (q || "").trim();
+  if (!q) { toast("先描述一下想看什麼樣的片"); return; }
+  if (!API_BASE) return showError(new Error("NO_SERVER"));
+  aiQuery = q; aiList = null;
+  view = "home"; homePlat = "ai";
+  setTabs();
+  const id = ++token;
+  loadAI(id);
+  $("#aiBox").blur();
+  setStatus(`✨ AI 正在理解「${esc(q)}」並挑片...`);
+  try {
+    const res = await fetch(API_BASE + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) });
+    const data = await res.json().catch(() => ({}));
+    if (id !== token) return;
+    if (!res.ok) {
+      const msg = { RATE_LIMIT: "今天的 AI 找片次數用完了，明天再來試試。", NO_GEMINI: "AI 找片還沒設定好，請通知網站管理員。", FORBIDDEN: "後端拒絕了這個網址的連線，請通知網站管理員。" }[data.error]
+        || "AI 暫時沒有回應，稍後再試一次。";
+      return setStatus(msg, true);
+    }
+    const seen = new Set(), list = [];
+    const found = await Promise.all((data.items || []).map(resolveAI));
+    if (id !== token) return;
+    for (const it of found) if (it && !seen.has(keyOf(it))) { seen.add(keyOf(it)); list.push(it); }
+    aiList = list;
+    aiNote = list.length
+      ? `✨ 依「${esc(q)}」找到 ${list.length} 部${data.remaining != null ? `（今天還能問 ${data.remaining} 次）` : ""}`
+      : `AI 推薦的片在 TMDB 上找不到，換個說法試試。`;
+    render(list, aiNote);
+    if (list.length) setStatus(aiNote);
+    window.scrollTo({ top: 0 });
+  } catch (e) { if (id === token) showError(e); }
+}
+
+$("#aiForm").addEventListener("submit", e => { e.preventDefault(); runAI($("#aiBox").value); });
 
 $("#prefDialog").addEventListener("click", e => {
   const b = e.target.closest("button");
@@ -1417,12 +1489,6 @@ document.addEventListener("change", e => {
   if (it) { it.myRating = +e.target.value || undefined; store.set("watchlist", list); }
 });
 
-/* ---------- API Key ---------- */
-function openKeyDialog() {
-  $("#keyInput").value = apiKey;
-  $("#keyDialog").showModal();
-}
-
 /* ---------- 事件 ---------- */
 $("#searchForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -1446,38 +1512,17 @@ $("#navSearch").addEventListener("click", () => {
   $("#searchBox").focus();
 });
 $("#navWatch").addEventListener("click", showWatchlist);
-$("#navKey").addEventListener("click", openKeyDialog);
-$("#keyCancel").addEventListener("click", () => $("#keyDialog").close("cancel"));
-$("#shareBtn").addEventListener("click", async () => {
-  const k = $("#keyInput").value.trim() || apiKey;
-  if (!k) { toast("請先輸入 API Key"); return; }
-  const url = `${location.origin}${location.pathname}?key=${encodeURIComponent(k)}`;
-  try {
-    await navigator.clipboard.writeText(url);
-    toast("已複製分享連結，貼給朋友即可");
-  } catch {
-    const box = $("#keyInput");
-    box.type = "text";
-    box.value = url;
-    box.select();
-    toast("請手動長按複製上面的連結");
-  }
-});
-$("#keyDialog").addEventListener("close", () => {
-  if ($("#keyDialog").returnValue !== "ok") return;
-  apiKey = $("#keyInput").value.trim();
-  store.set("tmdbKey", apiKey);
-  providerCache.clear();
-  platPromise = null;
-  toast("API Key 已儲存");
-  if (view === "home" || view === "new") showHome(view);
-  else if (view === "search" && $("#searchBox").value.trim()) search();
+$("#navExplore").addEventListener("click", () => {
+  if (view === "explore") window.scrollTo({ top: 0, behavior: "smooth" });
+  else showHome("explore");
 });
 
 $("#homeBar").addEventListener("click", e => {
   if (e.target.closest("[data-editpref]")) return openPrefDialog();
+  const ex = e.target.closest("[data-aiq]");
+  if (ex) { $("#aiBox").value = ex.dataset.aiq; return runAI(ex.dataset.aiq); }
   const chip = e.target.closest("[data-plat]");
-  if (chip) { homePlat = chip.dataset.plat; return loadHome(); }
+  if (chip) { homePlat = chip.dataset.plat; platOf[view] = homePlat; return loadHome(); }
   const seg = e.target.closest("[data-type]");
   if (seg) {
     homeType = seg.dataset.type;
@@ -1528,7 +1573,7 @@ $("#navNew").addEventListener("click", () => {
 $("#filters").addEventListener("change", e => {
   const k = { fSort: "sort", fRate: "rate", fYear: "year", fLang: "lang" }[e.target.id];
   if (!k) return;
-  FS[view === "new" ? "new" : "home"][k] = e.target.value;
+  FS[view][k] = e.target.value;
   loadHome();
 });
 $("#watchBar").addEventListener("change", e => {
@@ -1569,7 +1614,8 @@ function snapshot(sheetOpen) {
   return {
     view, items: new Map(items), lastList, q: $("#searchBox").value,
     status: $("#status").innerHTML, err: $("#status").classList.contains("error"),
-    homePlat, homeType, homeGenre, fsHome: { ...FS.home }, fsNew: { ...FS.new }, wf: { ...wf },
+    homePlat, homeType, homeGenre, fs: JSON.parse(JSON.stringify(FS)), platOf: { ...platOf }, wf: { ...wf },
+    aiQuery, aiList, aiNote,
     personWorks, collParts, collName,
     sheet: sheetOpen ? $("#sheetBody").innerHTML : null, sheetKey: $("#sheet").dataset.key || ""
   };
@@ -1610,17 +1656,19 @@ function restoreSnap(sn, samePage, y) {
     token++;
     if (!samePage) {
       homePlat = sn.homePlat; homeType = sn.homeType; homeGenre = sn.homeGenre;
-      Object.assign(FS.home, sn.fsHome); Object.assign(FS.new, sn.fsNew); Object.assign(wf, sn.wf);
+      for (const k in sn.fs) Object.assign(FS[k], sn.fs[k]);
+      Object.assign(platOf, sn.platOf); Object.assign(wf, sn.wf);
+      aiQuery = sn.aiQuery; aiList = sn.aiList; aiNote = sn.aiNote;
       personWorks = sn.personWorks; collParts = sn.collParts; collName = sn.collName;
       lastList = sn.lastList; view = sn.view;
       $("#searchBox").value = sn.q;
       if (view === "watch") showWatchlist();
       else {
         setTabs();
-        if (view === "home" || view === "new") renderHomeBar();
+        if (isBarView(view)) renderHomeBar();
         render([...sn.items.values()], "");
         setStatus(sn.status, sn.err);
-        if (!sn.items.size && (view === "home" || view === "new") && apiKey) reload = "home";
+        if (!sn.items.size && isBarView(view) && API_BASE && !(view === "home" && homePlat === "ai")) reload = "home";
         else if (!sn.items.size && view === "search" && sn.q.trim()) reload = "search";
       }
     }
@@ -1640,8 +1688,8 @@ function restoreNav(s, y = 0) {
   try {
     closeSheetSilently();
     if (s.t === "home") { homePlat = s.plat; homeType = s.type; homeGenre = s.genre;
-      if (s.fs) Object.assign(FS[s.mode === "new" ? "new" : "home"], s.fs);
-      showHome(s.mode); }
+      if (s.fs && FS[s.mode]) Object.assign(FS[s.mode], s.fs);
+      showHome(isBarView(s.mode) ? s.mode : "home", s.plat); }
     else if (s.t === "watch") showWatchlist();
     else if (s.t === "search") { $("#searchBox").value = s.q || ""; if (s.q) search(); else showSearchView(); }
     else if (s.t === "rec" && recMap.has(s.key)) openRec(s.key);
