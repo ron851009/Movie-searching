@@ -135,6 +135,27 @@ dialog input{width:100%;height:48px;padding:0 12px;font:inherit;font-size:16px;b
 .psec{margin:14px 0 8px;font-size:14px;font-weight:700;color:var(--text)}
 .pgrid{display:flex;flex-wrap:wrap;gap:8px}
 .chip.rec-chip{border-color:var(--accent)}
+/* 晚點看：海報牆（海報在上、片名在下，一行三個） */
+#grid.compact{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}
+#grid.compact>.movie{display:block;padding:0;background:none;border:0;border-radius:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#grid.compact>.movie .pw img,#grid.compact>.movie .noposter{width:100%;border-radius:10px}
+#grid.compact>.movie .rank,#grid.compact>.movie .info>:not(h2){display:none}
+#grid.compact>.movie h2{font-size:13px;font-weight:600;line-height:1.35;margin-top:6px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#grid.compact>.movie.pick{box-shadow:none}
+#grid.compact>.movie.pick img,#grid.compact>.movie.pick .noposter{box-shadow:0 0 0 3px var(--accent)}
+#grid.compact>.movie:active img{transform:scale(.97)}
+@media (min-width:700px){#grid.compact{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+/* 點海報後，完整卡片像翻書一樣翻出來 */
+#flipWrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 56px) 14px calc(env(safe-area-inset-bottom) + 16px);animation:fadeIn .25s ease-out}
+#flipWrap.out{animation:fadeOut .35s ease-in forwards}
+#flipWrap>.movie{width:min(560px,100%);max-height:100%;overflow-y:auto;transform-origin:left center;animation:pageIn .5s cubic-bezier(.2,.8,.3,1);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+#flipWrap.out>.movie{animation:pageOut .35s ease-in forwards}
+.flip-x{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:14px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:16px;padding:0}
+@keyframes pageIn{from{transform:perspective(1400px) rotateY(-100deg);opacity:.2}to{transform:perspective(1400px) rotateY(0);opacity:1}}
+@keyframes pageOut{from{transform:perspective(1400px) rotateY(0);opacity:1}to{transform:perspective(1400px) rotateY(-100deg);opacity:.2}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes fadeOut{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){#flipWrap,#flipWrap>.movie,#flipWrap.out,#flipWrap.out>.movie{animation-duration:.01s}}
 .cyear{margin-left:6px;color:var(--muted);font-size:13px}
 .cacts{display:flex;align-items:center;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
 .cacts::-webkit-scrollbar{display:none}
@@ -367,7 +388,8 @@ function toggleWatchlist(key) {
   updateCount();
   const card = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
   if (view === "watch") {
-    if (card) card.remove();
+    if (card?.closest("#flipWrap")) { closeFlip(true); document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.remove(); }
+    else if (card) card.remove();
     items.delete(key);
     setStatus(list.length ? `📌 晚點看：${list.length} 部` : "📌 目前沒有收藏任何影片。搜尋後按「＋ 晚點看」就會出現在這裡。");
   } else if (card) {
@@ -410,8 +432,40 @@ function cardHTML(item) {
     </article>`;
 }
 
+/* ---------- 晚點看：點海報翻出完整卡片 ---------- */
+function openFlip(card) {
+  if ($("#flipWrap")) return;
+  const ph = card.cloneNode(true);
+  ph.removeAttribute("data-key");
+  ph.classList.add("ph");
+  card.before(ph);
+  const wrap = document.createElement("div");
+  wrap.id = "flipWrap";
+  wrap.innerHTML = `<button class="flip-x" type="button" aria-label="關閉">✕</button>`;
+  wrap.appendChild(card);
+  $("#grid").appendChild(wrap);
+  card.scrollTop = 0;
+  document.body.style.overflow = "hidden";
+}
+function closeFlip(instant) {
+  const wrap = $("#flipWrap");
+  if (!wrap || wrap.classList.contains("out")) return;
+  const done = () => {
+    const card = wrap.querySelector(".movie"), ph = $("#grid .movie.ph");
+    card?.querySelector(".detail")?.remove();
+    if (card && ph) ph.replaceWith(card); else ph?.remove();
+    wrap.remove();
+    document.body.style.overflow = "";
+    applyWatchFilter();
+  };
+  if (instant) return done();
+  wrap.classList.add("out");
+  setTimeout(done, 340);
+}
+
 function render(list, emptyMsg) {
   items = new Map(list.map(i => [keyOf(i), i]));
+  document.body.style.overflow = "";
   const grid = $("#grid");
   if (!list.length) { grid.innerHTML = ""; setStatus(emptyMsg); return; }
   grid.innerHTML = list.map(cardHTML).join("");
@@ -528,6 +582,7 @@ function setTabs() {
   $("#homeBar").classList.toggle("newmode", view === "new");
   $("#watchBar").hidden = view !== "watch";
   $("#listBar").hidden = view !== "watch";
+  $("#grid").classList.toggle("compact", view === "watch");
   renderHist();
 }
 
@@ -805,12 +860,28 @@ async function search() {
   if (!q) { lastList = []; render([], ""); renderHist(); return; }
   setStatus(`🔍 正在搜尋「${esc(q)}」...`);
   try {
-    const data = await tmdb("/search/multi", { query: q, language: "zh-TW" });
+    /* 同時用中文和英文搜一次：英文、日文、韓文等原文片名或人名也找得到 */
+    const [zh, en] = await Promise.all([
+      tmdb("/search/multi", { query: q, language: "zh-TW" }),
+      tmdb("/search/multi", { query: q, language: "en-US" }).catch(() => ({ results: [] }))
+    ]);
     if (id !== token) return;
-    let list = data.results.filter(i => (i.media_type === "movie" || i.media_type === "tv") && i.poster_path);
+    const isWork = i => (i.media_type === "movie" || i.media_type === "tv") && i.poster_path;
+    let list = zh.results.filter(isWork);
+    const have = new Set(list.map(keyOf));
+    const extra = en.results.filter(i => isWork(i) && !have.has(keyOf(i))).slice(0, 15);
+    if (extra.length) {
+      /* 只有英文搜尋找到的作品，換回中文片名和簡介 */
+      const loc = await Promise.all(extra.map(i => getDetails(i).then(d => ({
+        ...i, title: d.title || i.title, name: d.name || i.name,
+        overview: d.overview || i.overview, poster_path: d.poster_path || i.poster_path
+      })).catch(() => i)));
+      if (id !== token) return;
+      list = [...list, ...loc];
+    }
     let who = "", whoId = 0;
     /* 前三筆結果有人物時，補上他的演出／導演作品（依熱門度） */
-    const top = data.results.slice(0, 3).find(r => r.media_type === "person");
+    const top = zh.results.slice(0, 3).find(r => r.media_type === "person") || en.results.slice(0, 3).find(r => r.media_type === "person");
     if (top) {
       try {
         const c = await tmdb(`/person/${top.id}/combined_credits`, { language: "zh-TW" });
@@ -830,7 +901,8 @@ async function search() {
     render(list, `找不到「${esc(q)}」相關的電影或影集。換個關鍵字試試。`);
     let col = await tmdb("/search/collection", { query: q, language: "zh-TW" }).then(r => r.results?.[0]).catch(() => null);
     if (id !== token) return;
-    if (col && !col.name.toLowerCase().includes(q.toLowerCase())) col = null;
+    const ql = q.toLowerCase();
+    if (col && ![col.name, col.original_name].some(n => (n || "").toLowerCase().includes(ql))) col = null;
     if (list.length) setStatus((who ? `找到 ${list.length} 部（含「${esc(who)}」的作品）` : `找到 ${list.length} 部相關電影／影集`)
       + (whoId ? ` <button class="linkbtn" type="button" data-person="${whoId}">👤 個人頁</button>` : "")
       + (col ? ` <button class="linkbtn" type="button" data-coll="${col.id}">🎬 ${esc(col.name)}</button>` : ""));
@@ -1070,7 +1142,7 @@ function applyWatchFilter() {
   let shown = 0;
   document.querySelectorAll("#grid .movie").forEach(c => {
     const it = m.get(c.dataset.key);
-    if (!it) return;
+    if (!it || c.closest("#flipWrap")) return;
     let ok = (wf.list === "all" || (it.lists || []).includes(wf.list)) && (wf.type === "all" || it.media_type === wf.type) && (wf.status === "all" || (wf.status === "seen") === !!it.watched);
     if (ok && pl) { const pv = c.dataset.provs; ok = pv !== undefined && pv.split("|").some(n => pl.match.test(n)); }
     c.hidden = !ok;
@@ -1101,7 +1173,8 @@ function toggleSeen(key) {
 /* 今晚看什麼：從目前畫面的清單隨機挑一部（晚點看會略過已看過的） */
 function pickRandom() {
   document.querySelectorAll("#grid .movie.pick").forEach(c => c.classList.remove("pick"));
-  const c = [...document.querySelectorAll("#grid .movie")].filter(x => !x.hidden && !x.classList.contains("seen"));
+  closeFlip(true);
+  const c = [...document.querySelectorAll("#grid .movie")].filter(x => !x.hidden && !x.classList.contains("seen") && !x.classList.contains("ph"));
   if (!c.length) { toast("目前畫面沒有可以挑的片，先換個榜單，或到「晚點看」挑"); return; }
   const el = c[Math.floor(Math.random() * c.length)];
   el.classList.add("pick");
@@ -1416,6 +1489,9 @@ $("#homeBar").addEventListener("click", e => {
 });
 
 $("#grid").addEventListener("click", e => {
+  if (e.target.id === "flipWrap" || e.target.closest(".flip-x")) return closeFlip();
+  const mini = e.target.closest("#grid.compact > .movie");
+  if (mini) { if (mini.dataset.key) openFlip(mini); return; }
   const prov = e.target.closest("a[data-platform]");
   if (prov) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -1594,9 +1670,12 @@ document.addEventListener("touchend", e => {
   if (st?.closest?.(".recs,.filters,.chips,.cacts,select,input,textarea")) return;
   if ($("#sheet").open) return $("#sheet").close();
   if (document.querySelector("dialog[open]")) return;
+  if ($("#flipWrap")) return closeFlip();
   if ((history.state?.d || 0) > 0) history.back();
 }, { passive: true });
-
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("#flipWrap") && !document.querySelector("dialog[open]")) closeFlip();
+});
 /* 重新點擊首頁：清掉程式快取後重新載入整個網站（海報圖快取保留） */
 function refreshSite() {
   toast("重新整理中...");

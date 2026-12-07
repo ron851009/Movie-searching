@@ -1,5 +1,5 @@
 // 改了 index.html 之後，把 V 的版本號 +1，使用者才會拿到新版
-const V = "mv-v16", IMG = "mv-img";
+const V = "mv-v17", IMG = "mv-img";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => {
   const freshShell = SHELL.map(url => new Request(url, { cache: "reload" }));
