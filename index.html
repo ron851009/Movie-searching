@@ -846,13 +846,21 @@ async function runAI(q) {
   $("#aiBox").blur();
   setStatus(`✨ AI 正在理解「${esc(q)}」並挑片...`);
   try {
-    const res = await fetch(API_BASE + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) });
-    const data = await res.json().catch(() => ({}));
+    /* 最多等 50 秒，避免畫面一直停在「正在理解」 */
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 50000);
+    let res, data;
+    try {
+      res = await fetch(API_BASE + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }), signal: ctl.signal });
+      data = await res.json().catch(() => ({}));
+    } catch (e) {
+      if (id === token) setStatus(e.name === "AbortError" ? "AI 回應太慢，請再按一次「找片」。" : "連不到後端，請檢查網路後再試一次。", true);
+      return;
+    } finally { clearTimeout(timer); }
     if (id !== token) return;
     if (!res.ok) {
-      const msg = { RATE_LIMIT: "今天的 AI 找片次數用完了，明天再來試試。", NO_GEMINI: "AI 找片還沒設定好，請通知網站管理員。", FORBIDDEN: "後端拒絕了這個網址的連線，請通知網站管理員。" }[data.error]
+      const msg = { RATE_LIMIT: "今天的 AI 找片次數用完了，明天再來試試。", NO_GEMINI: "AI 找片還沒設定好，請通知網站管理員。", FORBIDDEN: "後端拒絕了這個網址的連線，請通知網站管理員。", AI_TIMEOUT: "AI 回應太慢，請再按一次「找片」。" }[data.error]
         || "AI 暫時沒有回應，稍後再試一次。";
-      return setStatus(msg, true);
+      return setStatus(esc(msg) + (data.detail && data.error !== "AI_TIMEOUT" ? `<br><small>原因：${esc(data.detail)}</small>` : ""), true);
     }
     const seen = new Set(), list = [];
     const found = await Promise.all((data.items || []).map(resolveAI));
