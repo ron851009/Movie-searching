@@ -918,19 +918,42 @@ function loadAI(id) {
   }
 }
 
+/* AI 推薦的片名 → 找出 TMDB 上「同一部」作品。
+   片名要對得上（原文或中文），年份差超過 1 年就不算；都對不上寧可不顯示，避免出現錯的片 */
+const normTitle = t => String(t || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function matchScore(r, p, type) {
+  const want = [p.original_title, p.title].map(normTitle).filter(Boolean);
+  const have = [r.original_title, r.original_name, r.title, r.name].map(normTitle).filter(Boolean);
+  let t = 0;
+  for (const w of want) for (const h of have) {
+    if (w === h) t = Math.max(t, 3);
+    else if (Math.min(w.length, h.length) >= 2 && (w.includes(h) || h.includes(w))) t = Math.max(t, Math.min(w.length, h.length) / Math.max(w.length, h.length) >= 0.6 ? 1.5 : 0.5);
+  }
+  if (t < 1.5) return -1;                                   // 片名對不上
+  const y = +(r.release_date || r.first_air_date || "").slice(0, 4), py = +p.year || 0;
+  if (py && y && Math.abs(y - py) > 1) return -1;           // 年份差太多，是別部同名作品
+  const votes = r.vote_count || 0;
+  if (votes < 10 && !(t === 3 && py && y === py)) return -1; // 幾乎沒人看過的冷門同名作，除非片名年份都完全一樣
+  return t + (py && y === py ? 2 : py && y ? 1 : 0) + Math.log10(votes + 1) * 0.6 + (type === p.type ? 0.5 : 0);
+}
 async function resolveAI(p) {
-  const type = p.type === "tv" ? "tv" : "movie";
-  const tries = [];
-  for (const q of [p.original_title, p.title].filter(Boolean)) {
-    if (p.year) tries.push({ query: q, [type === "tv" ? "first_air_date_year" : "year"]: p.year });
-    tries.push({ query: q });
+  const first = p.type === "tv" ? "tv" : "movie", other = first === "tv" ? "movie" : "tv";
+  const queries = [...new Set([p.original_title, p.title].filter(Boolean))];
+  let best = null, bestScore = -1;
+  /* 先找 AI 說的類型；找不到才試另一種（AI 偶爾會把影集說成電影） */
+  for (const type of [first, other]) {
+    for (const q of queries) {
+      const d = await tmdb(`/search/${type}`, { query: q, language: "zh-TW" }).catch(e => { if (["NO_KEY", "BAD_KEY", "FORBIDDEN"].includes(e.message)) throw e; return null; });
+      for (const r of (d?.results || []).slice(0, 10)) {
+        if (!r.poster_path) continue;
+        const sc = matchScore(r, p, type);
+        if (sc > bestScore) { bestScore = sc; best = { ...r, media_type: type, _why: p.reason || "" }; }
+      }
+      if (bestScore >= 5) break;                            // 片名、年份都完全對上，不用再找
+    }
+    if (best) break;
   }
-  for (const t of tries) {
-    const d = await tmdb(`/search/${type}`, { ...t, language: "zh-TW" }).catch(e => { if (["NO_KEY", "BAD_KEY", "FORBIDDEN"].includes(e.message)) throw e; return null; });
-    const hit = d?.results?.find(r => r.poster_path);
-    if (hit) return { ...hit, media_type: type, _why: p.reason || "" };
-  }
-  return null;
+  return best;
 }
 
 /* 呼叫後端 AI；最多等 50 秒。失敗時回傳可以直接顯示的錯誤訊息（HTML） */
